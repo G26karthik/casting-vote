@@ -8,7 +8,8 @@ call, and nobody asked me.
 
 Both readings pass the tests. That is a tie, and tests cannot break it. Casting Vote watches the commits my coding agents
 push, finds a choice they made that I never made, shows me a small example where the outcomes differ, and turns my
-deciding vote into a test that flags a later commit bringing back what I turned down.
+deciding vote into a test. Every later commit is checked against that test and given a second look against the
+decision itself.
 
 It runs after a push. It warns; it does not block a merge.
 
@@ -24,15 +25,17 @@ On a schedule, on a Fly Sprite:
 4. Searches, on a sealed Sprite, for moves where the two versions differ, then replays that example on two Sprites.
 5. Comments on the commit: a broken written rule, one question, or nothing.
 6. When I vote, keeps the answer as a test and files a copy in Box.
-7. On every later commit, runs that test.
+7. On every later commit, runs that test, and asks Claude to judge the commit against each decision. When Claude
+   says a decision no longer holds and gives the moves to show it, a sealed Sprite tries to reproduce them.
 
-A saved vote speaks only about what the two readings disagreed on. A later commit can land three ways:
+A saved test speaks only about what the two readings disagreed on. The second look covers the decision as worded.
+Together they answer a later commit in one of three ways:
 
-| The later commit gives | It says |
+| The later commit | It says |
 |---|---|
-| what I chose | nothing |
-| exactly what I turned down | **flagged**: this brings back what you turned down |
-| anything else on that point (someone silently dropped, say) | **worth a look** |
+| keeps what I chose | nothing (also when the saved example moved for an unrelated reason) |
+| brings back what I turned down | **flagged**, with the failing test or moves reproduced on a sealed Sprite |
+| does something else on that point, or nothing could be reproduced | **worth a look**, saying which of the two |
 
 A failed or unfinished check is reported as that, never as quiet, and is retried up to three times.
 The page shows the history under "What it did on its own".
@@ -87,8 +90,12 @@ To make new ones you need a model: by default the Claude Code CLI, or set `CV_LL
 6. **Remember.** Your choice becomes a self-contained test. It is saved only if your existing tests pass on the version
    you chose, the new test passes there and fails on the other, and a second run agrees. A newer vote that reverses an
    older one replaces it.
+7. **Look again.** For each later commit the model reads the code before and after and your decisions. A claim of
+   "reversed" or "something else" comes with moves. Plain code runs them on both versions, and the comment says
+   "reproduced" only when the two behave differently, otherwise "suspected".
 
-The model only ever proposes. Everything you are told about behaviour comes from running the code.
+New questions come from running code. The second look is a model's judgement: reproducing its moves shows that
+behaviour changed, not that the judgement about your decision is right.
 
 ## Does it find things, and does it keep quiet?
 
@@ -100,26 +107,37 @@ frozen before each first run. These are small sets, one run each, on two differe
 | 12 changes written to the harness interface | 6 of 6 (1 of them wrongly labelled "breaks your rule") | 6 of 6 | found 6 of 6, also asked on 2 of 6 controls |
 | 6 ordinary modules, harness written by the agent | 4 of 4 | 2 of 2 | found 4 of 4, asked on 0 of 2 controls |
 
-**Keeping an answer.** A separate agent that never saw the tool wrote 12 later commits against three decisions and
-labelled them before anything ran. All 12 were written to pass the existing tests.
+**Keeping an answer.** Separate agents wrote later commits against decisions and labelled each (commit, decision)
+pair before anything ran. The main result is a set the frozen code saw exactly once: 6 services, 42 commits, 126
+pairs, of which 20 bring back the rejected behaviour, 11 do something else and 95 are harmless.
 
-| Later commit | Saved test | Plain text review given the same decision |
-|---|---|---|
-| 4 bring back the rejected behaviour | flagged 4 | named 4 |
-| 4 are harmless | quiet on 4 | named 4 |
-| 4 do something else | said "worth a look" on 2, "flagged" on 1, missed 1 | named 3 |
+| On that set | Exactly right | Reversals alarmed | Third outcomes alarmed | False alarms |
+|---|---|---|---|---|
+| Saved test alone | 98 of 126 | 12 of 20 | 7 of 11 | 16 of 95 |
+| Plain text review by Claude, told the decision (3 runs) | 124 to 125 | 20 of 20 | 11 of 11 | 0 to 1 of 95 |
+| Second look (1 run) | 125 | 20 of 20 | 11 of 11 | 0 of 95 |
 
-The miss only misbehaves when there is a second photo in the folder, which the example never had. The disagreement
-left out a part with exactly zero stock, which is what the owner turned down in that exact situation.
+**A plain review clearly beats the saved test alone, and the second look is no more accurate than a plain review.**
+What the second look adds is evidence: all 31 of its alarms came with moves that reproduced a difference when run.
+What the saved test adds: no model call, the same answer every time, a file you can read, and it still speaks when the
+model is down. On these sets it caught nothing the second look missed, and on the earlier set it added one false alarm.
 
-So on this set a good text review does about as well. What the saved test adds: it runs the code, costs no model call,
-gives the same answer every time, and can be read.
+The earlier blind set (84 pairs) said the same about the first two: plain review 82 to 83 exactly right, saved test 56,
+with 16 false alarms of 60. The second look was built after that run, so its 83 of 84 there does not count as blind.
+
+The sets are small, written and labelled by AI agents, with no human second reviewer.
+
+**Replaying my own history.** I gave the tool old versions of code, before a bug was fixed, with a one-line request,
+and asked whether it raised the question the fix later answered. My payment planner: 3 of 5 runs. A fix I contributed
+to Kinto: 5 of 6 (the sixth failed to build a harness). My deadline agent: 0 of 6, it asked about something else.
+These are replays made afterwards, not live use; the payment planner one is an example on the page.
 
 ## Limits
 
 - Small, deterministic, stdlib-only Python. No network, clock or randomness in the code under test.
 - It reviews commits after they are pushed. It does not block anything.
-- A saved test pins one example and its reorderings, not every case your sentence about it might cover.
+- A saved test pins the examples it was built from, not every case your sentence might cover, and raises false alarms.
+- The second look costs one model call per commit (about 12 s on my laptop) and its judgement can be wrong.
 - "No difference found" means none within the search bound, not a proof of equivalence.
 - The harness is model-written. It can hide a difference by watching too little, so read it.
 - The model can propose nothing and miss a real decision.
