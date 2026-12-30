@@ -9,7 +9,8 @@ Usage:  python deploy.py --org ORG --config deploy.json [--public] [--dry-run]
 The URL stays private unless --public is given.
 deploy.json (not committed): {"github_repo": "me/repo", "github_url": "...gateway/github/conn_x",
   "llm_provider": "anthropic", "llm_url": "...gateway/anthropic/conn_y", "llm_model": "...",
-  "box_url": "...gateway/box/conn_z", "box_policy_file": "123", "box_folder": "456"}"""
+  "box_url": "...gateway/box/conn_z", "box_policy_file": "123", "box_folder": "456",
+  "show_repo": true}      # optional: visitors see the watched repo (code and rules, Box policy included), read-only"""
 import argparse, json, re, secrets, shlex, shutil, subprocess, sys, tarfile, tempfile
 from pathlib import Path
 

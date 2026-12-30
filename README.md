@@ -6,10 +6,45 @@ I asked for freed dinner seats to go to the waitlist. It did that, and the tests
 line, one seat came free, and the code quietly gave it to the solo guest behind them. Maybe that's right. It's my
 call, and nobody asked me.
 
-Casting Vote watches the changes I hand to coding agents. It finds the choices they made that I never made, shows me the
-shortest thing that happens differently, and turns my answer into a test that stops the next agent undoing it.
+Both readings pass the tests. That is a tie, and tests cannot break it. Casting Vote watches the changes I hand to coding
+agents, finds the choices they made that I never made, shows me the shortest thing that happens differently, and turns
+my deciding vote into a test that stops the next agent undoing it.
 
-<!-- DEMO: public URL and video go here after deployment -->
+<!-- DEMO: public URL and video go here at submission -->
+
+## What it does on its own
+
+On a schedule, on a Fly Sprite:
+
+1. Reads new commits from a GitHub repository.
+2. Reads my written house rules from a file in Box.
+3. Asks Claude for the version another sensible owner would have wanted.
+4. Runs both versions on two sealed Sprites and searches for moves where they differ.
+5. Comments on the commit: a broken written rule, one question, or nothing.
+6. When I vote, keeps the answer as a test, files a copy in Box, and stops any later commit that undoes it.
+
+The page shows that history under "What it did on its own".
+
+## Where Fly comes in
+
+| Sprite | Runs | Can reach |
+|---|---|---|
+| `casting-vote` | the page and the agent (a Sprite automation wakes it every 30 minutes) | GitHub, Box and Anthropic connectors; the two universes |
+| `casting-vote-universe-a` | what your agent built, and the difference search | nothing: deny-all egress, connectors answer 403 |
+| `casting-vote-universe-b` | the other reading (forked from universe-a) | nothing, the same way |
+
+Model-written code is untrusted, so it never runs on the machine that can reach your accounts. No API key or token is
+stored for GitHub, Box or Claude: the connectors add them outside the Sprite. Each world on the page says which Sprite
+ran it and how long it took.
+
+`deploy.py` sets this up with flyctl:
+
+    python deploy.py --org ORG --config deploy.json           # private URL
+    python deploy.py --org ORG --config deploy.json --public
+
+The docstring in `deploy.py` lists the keys of `deploy.json`. Grant the three connectors to the label `yc-controller`.
+With `"show_repo": true` visitors see the watched repository's history, code and written rules (read-only), so use it
+only on a repository and a policy file that may be public.
 
 ## Try it locally
 
@@ -41,17 +76,6 @@ To make new ones you need a model: by default the Claude Code CLI, or set `CV_LL
    answer already covers are not asked again.
 
 The model only ever proposes. Everything you are told about behaviour comes from running the code.
-
-## Where Fly comes in
-
-| Sprite | Runs | Can reach |
-|---|---|---|
-| controller | the page and the agent (a scheduled automation reads new commits) | GitHub, Box and model connectors |
-| universe-a | what your agent built, and the difference search | nothing: no connectors, no internet |
-| universe-b | the rival, forked from universe-a | nothing: no connectors, no internet |
-
-Model-written code is untrusted, so it never runs on the machine that holds the connectors. `deploy.py` sets the three
-Sprites up. Your visitor's clicks go to both universes at once.
 
 ## Does it find things, and does it keep quiet?
 

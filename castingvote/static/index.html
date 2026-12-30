@@ -95,7 +95,7 @@ if (location.hash.startsWith("#owner=")) { localStorage.owner = location.hash.sl
 const auth = () => localStorage.owner ? {"x-owner-token": localStorage.owner} : {};
 
 async function api(path, body, wait = () => say("idle", "Waking the two computers…")) {
-  const slow = setTimeout(wait, 900);
+  const slow = setTimeout(wait, 1800);
   try {
     const r = await fetch(path, body ? {method:"POST", headers:{"content-type":"application/json", ...auth()}, body:JSON.stringify(body)} : {headers:auth()});
     const data = await r.json();
@@ -107,7 +107,7 @@ const say = (kind, text) => { $("banner").className = "banner " + kind; $("banne
 const oops = e => say("idle", "That did not work: " + e.message + ". Press the button again.");
 
 const label = ([action, params]) => (c.meta.labels?.[action] || [action.replace(/^act_/, "").replace(/_/g, " "), Object.values(params).join(", ")].filter(Boolean).join(": "))
-  .replace(/\{(\w+)\}/g, (_, k) => params[k]);
+  .replace(/\{(\w+)\}/g, (_, k) => params[k]).replace(/^([2-9]) seat frees/, "$1 seats free");
 
 const person = '<svg viewBox="0 0 16 22" aria-hidden="true"><circle cx="8" cy="5" r="4.4" fill="currentColor"/><path d="M0 22c0-7 3.5-10.5 8-10.5S16 15 16 22Z" fill="currentColor"/></svg>';
 const chair = '<svg class="chair" viewBox="0 0 16 22" aria-hidden="true"><path fill="currentColor" d="M2 0h3v11h9v3h-1v8h-2v-8H5v8H2Z"/></svg>';
@@ -149,7 +149,8 @@ function draw(pair, ran) {
 /* show: how many of the moves have happened */
 async function show(show) {
   const ticket = ++seen;
-  const {trace, ran} = await api("/api/run", {case:c.id, q:qi, moves:moves.slice(0, show)});
+  const {trace, ran} = await api("/api/run", {case:c.id, q:qi, moves:moves.slice(0, show)},
+    () => ticket === seen && say("idle", "Waking the two computers…"));
   if (ticket !== seen) return;
   $("verdict").innerHTML = "";
   const last = trace[trace.length - 1].worlds;
