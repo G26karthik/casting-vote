@@ -16,16 +16,18 @@ def remembered():
     return {p.name: p.read_text(encoding="utf-8") for p in sorted(folder.glob("test_*.py"))} if folder.is_dir() else {}
 
 
-def comment(sha, text, said, once=None):
+def comment(sha, text, said, once=()):
     """Comment on the commit once, however often the review is retried. Returns the comment's address.
-    once: a first line that stands for the whole comment, for text a model may word differently next time."""
+    once: the heading, then the calls it names. An old comment with the same heading that already names them all stands
+    for this one, for text a model may word differently next time."""
     said.append(text)
     print(text, flush=True)
     if os.environ.get("CV_COMMENT") != "1":
         return ""
     body = text.replace("@", "@\N{ZERO WIDTH SPACE}")  # model-written text must not notify anyone
+    once = [part.replace("@", "@\N{ZERO WIDTH SPACE}") for part in once]
     for old in connectors.github("GET", f"/commits/{sha}/comments?per_page=100"):
-        if old["body"] == body or once and old["body"].startswith(once):
+        if old["body"] == body or once and old["body"].startswith(once[0]) and all(x in old["body"] for x in once[1:]):
             return old.get("html_url", "")
     return connectors.github("POST", f"/commits/{sha}/comments", {"body": body}).get("html_url", "")
 
@@ -90,9 +92,7 @@ def review(commit, config, last_try=False):
         try:
             looked = second_look(before, app, message, promises)
             used.append("second look by Claude")
-        except sandbox.Unavailable:
-            raise
-        except Exception as e:  # the saved tests still speak; the look is asked for again
+        except Exception as e:  # an outage too: the saved tests still speak; the look is asked for again
             print(f"{short}: second look failed: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
             unlooked = True
             said.append("The second look could not run, so only your saved tests were checked.")
@@ -103,7 +103,7 @@ def review(commit, config, last_try=False):
         if look and look["verdict"] != "kept":
             if outcome != "reversed":  # a saved test that fails is proof already; otherwise a shown difference is needed
                 outcome = "reversed" if look["verdict"] == "reversed" and look["moves"] else "changed"
-            line += ("\n  Reproduced on a sealed Sprite: " + steps(look["moves"]) + ". " if look["moves"]
+            line += ("\n  Run on a sealed Sprite, before and after differ on: " + steps(look["moves"]) + ". " if look["moves"]
                      else "\n  Suspected, not reproduced: ") + look["now"]
         elif look and outcome == "changed":  # a fixed example moved for a reason that is not this call
             said.append("A saved example changed, but the second look found this call still holds: " + line)
@@ -112,7 +112,9 @@ def review(commit, config, last_try=False):
             calls[outcome].append(line)
     for kind, lines in calls.items():
         if lines:
-            urls.append(comment(sha, CALLS[kind] + "\n\n" + "\n".join("- " + line for line in lines), said, CALLS[kind]))
+            named = [line.split("\n", 1)[0] for line in lines]
+            urls.append(comment(sha, CALLS[kind] + "\n\n" + "\n".join("- " + line for line in lines), said,
+                                [CALLS[kind], *named]))
 
     rules = connectors.file_at(config["rules"], sha)
     if policy := connectors.box_policy():
@@ -144,10 +146,12 @@ def review(commit, config, last_try=False):
         (folder / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
         (folder / "recorded.json").write_text(json.dumps(result), encoding="utf-8")
     for d in result["defects"]:
-        urls.append(comment(sha, f"**This breaks a written rule:** {d['rule']}\n\n{d['headline']}\n\n{link}?case={short}".rstrip(), said))
+        urls.append(comment(sha, f"**This breaks a written rule:** {d['rule']}\n\n{d['headline']}\n\n{link}?case={short}".rstrip(), said,
+                            [f"**This breaks a written rule:** {d['rule']}"]))
     if result["questions"] and not calls["reversed"]:  # one interruption at a time: a broken call comes first
         q = result["questions"][0]
-        urls.append(comment(sha, f"**Your casting vote:** {q['question']}\n\n{q['headline']}\n\n{link}?case={short}".rstrip(), said))
+        urls.append(comment(sha, f"**Your casting vote:** {q['question']}\n\n{q['headline']}\n\n{link}?case={short}".rstrip(), said,
+                            ["**Your casting vote:**"]))
     unfinished = bool(errors and not sure)  # nothing to show, and something went unexamined: ask again
     incomplete = bool(result.get("blocked") or unfinished or unlooked)
     kind = ("regression" if calls["reversed"] else "rule" if result["defects"] else "asked" if result["questions"]

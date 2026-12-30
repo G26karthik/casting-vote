@@ -73,7 +73,8 @@ def prove(case, decision, adapter="", remembered=()):
     try:
         rival_src = apply_edits(case["app.py"], decision["edits"]) + adapter
         proof = sandbox.call("prove", {"app": case["app.py"] + adapter, "rival": rival_src, "test": case["test_app.py"],
-                                       "remembered": list(remembered)})
+                                       # only the judged example counts there, and many saved tests must still fit
+                                       "remembered": [t.split("\n# The same disagreement")[0] for t in remembered]})
     except sandbox.Unavailable:
         raise  # our failure, not the rival's: the review must be tried again
     except Exception as e:  # untrusted rival code: any failure discards the candidate, never the run

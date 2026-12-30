@@ -43,7 +43,10 @@ def timeline(owner):
     latest = {}  # a commit that was retried keeps its place and shows only its last result
     for n, line in enumerate(path.read_text(encoding="utf-8").splitlines()):
         entry = json.loads(line)
-        latest[entry["sha"] if entry["kind"] != "vote" and entry["sha"] else n] = entry
+        key = entry["sha"] if entry["kind"] != "vote" and entry["sha"] else n
+        posted = latest.get(key, {}).get("kind") in ("regression", "rule", "asked", "changed")  # a comment is up
+        if not (posted and entry["kind"] in ("quiet", "incomplete")):
+            latest[key] = entry
     entries = list(latest.values())
     return {"repo": os.environ.get("CV_GITHUB_REPO", ""), "entries": entries[-12:]}
 
@@ -101,6 +104,7 @@ def public_case(cid, c):
             "questions": [{**{k: q[k] for k in ("question", "headline", "built", "rival", "sequence", "bounds")},
                            "rule": q.get("rule"), "policy": q.get("policy", False),
                            "recorded": q["trace"][-1]["worlds"],  # shown, and labelled, if the live replay is down
+                           "opening": q["trace"][-2:][0]["worlds"],  # shown, and labelled, while the machines wake
                            "diff": diff(driven(c), q["rival_src"])} for q in c["recorded"]["questions"]],
             "discarded": c["recorded"]["discarded"]}
 
@@ -175,7 +179,9 @@ def run(body, owner):
 
 
 def slug(text):
-    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")[:50] or "decision"
+    name = re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")[:50] or "decision"
+    # engine.weight tells extra tests apart by these endings, so a question's own name must not have them
+    return name + "_call" if re.search(r"(^|_)(order\d+|elsewhere)$", name) else name
 
 
 def decide(body, owner):

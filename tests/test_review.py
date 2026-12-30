@@ -94,7 +94,8 @@ class Safety(unittest.TestCase):
     def test_the_page_loads_without_the_workers(self):
         with mock.patch.object(sandbox, "call", side_effect=sandbox.Unavailable("down")):
             for cid, case in web.examples().items():
-                web.public_case(cid, case)
+                for q in web.public_case(cid, case)["questions"]:
+                    self.assertEqual(len(q["opening"]), 2, cid)  # drawn while the machines wake
 
 
 class Load(unittest.TestCase):

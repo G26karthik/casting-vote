@@ -34,7 +34,7 @@ Together they answer a later commit in one of three ways:
 | The later commit | It says |
 |---|---|
 | keeps what I chose | nothing (also when the saved example moved for an unrelated reason) |
-| brings back what I turned down | **flagged**, with the failing test or moves reproduced on a sealed Sprite |
+| brings back what I turned down | **flagged**, with the failing test or moves that make before and after differ on a sealed Sprite |
 | does something else on that point, or nothing could be reproduced | **worth a look**, saying which of the two |
 
 A failed or unfinished check is reported as that, never as quiet, and is retried up to three times.
@@ -91,8 +91,8 @@ To make new ones you need a model: by default the Claude Code CLI, or set `CV_LL
    you chose, the new test passes there and fails on the other, and a second run agrees. A newer vote that reverses an
    older one replaces it.
 7. **Look again.** For each later commit the model reads the code before and after and your decisions. A claim of
-   "reversed" or "something else" comes with moves. Plain code runs them on both versions, and the comment says
-   "reproduced" only when the two behave differently, otherwise "suspected".
+   "reversed" or "something else" comes with moves. Plain code runs them on the code before and after, and the comment
+   lists them only when the two behave differently there; otherwise it says "suspected".
 
 New questions come from running code. The second look is a model's judgement: reproducing its moves shows that
 behaviour changed, not that the judgement about your decision is right.

@@ -266,6 +266,42 @@ class SecondLookInTheAgent(Watched):
         self.assertEqual(len(self.posted), 1, "flagged at once, not repeated on the retry")
         self.assertEqual(self.queue(), {})
 
+    def test_a_second_broken_call_found_on_the_retry_is_posted(self):
+        second = saved(0, "second").replace("# You decided: who goes first", "# You decided: the second call")
+        (web.DATA / "decisions" / "test_b.py").write_text(second, encoding="utf-8")
+        both = {"test_a.py": {"verdict": "kept", "moves": None, "now": ""},
+                "test_b.py": {"verdict": "reversed", "moves": QUESTIONS[0]["sequence"], "now": "x"}}
+        self.run_with([RuntimeError("model down"), both], times=2)
+        self.assertIn("the second call", "".join(self.posted))
+
+    def test_an_outage_during_the_second_look_does_not_hide_a_failed_saved_test(self):
+        self.run_with([sandbox.Unavailable("universe b is down")])
+        self.assertIn("brings back", "".join(self.posted))
+
+    def test_a_retry_asks_for_the_vote_only_once(self):
+        (web.DATA / "decisions" / "test_a.py").write_text(saved(0), encoding="utf-8")
+        looked = [RuntimeError("model down"), {"test_a.py": {"verdict": "kept", "moves": None, "now": ""}}]
+        with mock.patch.object(agent, "recheck", side_effect=looked):
+            self.poll(2, found(questions=[ITEM]), found(questions=[dict(ITEM, headline="Worded differently.")]))
+        self.assertEqual(len(self.posted), 1)
+
+
+class Kept(Fresh):
+    def test_a_quiet_retry_never_erases_what_was_already_posted(self):
+        web.note("asked", "t", ["a question"], "abc1234")
+        web.note("quiet", "t", [], "abc1234")
+        self.assertEqual(web.timeline(owner=True)["entries"][0]["kind"], "asked")
+
+    def test_the_workers_are_not_sent_the_extra_situations_of_saved_calls(self):
+        test = saved(0) + "\n\n# The same disagreement in other situations: ...\nELSEWHERE = []\n"
+        with mock.patch.object(sandbox, "call", return_value={"reason": "x"}) as sent:
+            discover.prove({"app.py": APP, "test_app.py": TESTS}, {"edits": []}, remembered=[test])
+        self.assertNotIn("ELSEWHERE", sent.call_args.args[1]["remembered"][0])
+
+    def test_a_question_ending_like_an_extra_test_still_has_a_memory(self):
+        for question in ("Should it look elsewhere?", "Which comes first, order 2"):
+            self.assertEqual(engine.weight([f"test_kept_{web.slug(question)}: AssertionError"]), 2, question)
+
 
 if __name__ == "__main__":
     unittest.main()
