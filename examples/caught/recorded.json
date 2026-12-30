@@ -1,0 +1,218 @@
+{
+ "questions": [
+  {
+   "question": "Ben is next in line and needs two seats. May Cy take the spare one?",
+   "headline": "After this commit Cy is seated while Ben, ahead in line, keeps waiting.",
+   "built": "Ben is ahead, so the spare seat stays free.",
+   "rival": "Cy jumps ahead of Ben. You turned this down.",
+   "rule": null,
+   "rival_src": "ACTIONS = {\n    \"join\": {\"name\": [\"Ana\", \"Ben\", \"Cy\"], \"size\": [1, 2]},\n    \"cancel\": {\"seats\": [1, 2]},\n}\n\n\ndef setup(db):\n    db.execute(\"create table waitlist(id integer primary key, name text unique, size int)\")\n    db.execute(\"create table seats(free int)\")\n    db.execute(\"insert into seats values (0)\")\n    db.execute(\"create table offers(name text, size int)\")\n\n\ndef join(db, name, size):\n    if db.execute(\"select 1 from waitlist where name=?\", (name,)).fetchone():\n        raise ValueError(\"already waiting\")\n    db.execute(\"insert into waitlist(name, size) values (?, ?)\", (name, size))\n\n\ndef cancel(db, seats):\n    db.execute(\"update seats set free = free + ?\", (seats,))\n    free = db.execute(\"select free from seats\").fetchone()[0]\n    for row, name, size in db.execute(\"select id, name, size from waitlist order by id\").fetchall():\n        if size > free and not db.execute(\"select 1 from offers\").fetchone():\n            break\n        if size <= free:\n            db.execute(\"insert into offers values (?, ?)\", (name, size))\n            db.execute(\"delete from waitlist where id=?\", (row,))\n            free -= size\n    db.execute(\"update seats set free = ?\", (free,))\n\n\ndef observe(db):\n    return {\n        \"free seats\": db.execute(\"select free from seats\").fetchone()[0],\n        \"offered a table\": [f\"{n} (party of {s})\" for n, s in db.execute(\"select name, size from offers\")],\n        \"waiting\": [f\"{n} (party of {s})\" for n, s in db.execute(\"select name, size from waitlist order by id\")],\n    }\n",
+   "sequence": [
+    [
+     "join",
+     {
+      "name": "Ana",
+      "size": 1
+     }
+    ],
+    [
+     "join",
+     {
+      "name": "Ben",
+      "size": 2
+     }
+    ],
+    [
+     "join",
+     {
+      "name": "Cy",
+      "size": 1
+     }
+    ],
+    [
+     "cancel",
+     {
+      "seats": 2
+     }
+    ]
+   ],
+   "trace": [
+    {
+     "action": null,
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "free seats": 0,
+        "offered a table": [],
+        "waiting": []
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "free seats": 0,
+        "offered a table": [],
+        "waiting": []
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "join",
+      {
+       "name": "Ana",
+       "size": 1
+      }
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "free seats": 0,
+        "offered a table": [],
+        "waiting": [
+         "Ana (party of 1)"
+        ]
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "free seats": 0,
+        "offered a table": [],
+        "waiting": [
+         "Ana (party of 1)"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "join",
+      {
+       "name": "Ben",
+       "size": 2
+      }
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "free seats": 0,
+        "offered a table": [],
+        "waiting": [
+         "Ana (party of 1)",
+         "Ben (party of 2)"
+        ]
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "free seats": 0,
+        "offered a table": [],
+        "waiting": [
+         "Ana (party of 1)",
+         "Ben (party of 2)"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "join",
+      {
+       "name": "Cy",
+       "size": 1
+      }
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "free seats": 0,
+        "offered a table": [],
+        "waiting": [
+         "Ana (party of 1)",
+         "Ben (party of 2)",
+         "Cy (party of 1)"
+        ]
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "free seats": 0,
+        "offered a table": [],
+        "waiting": [
+         "Ana (party of 1)",
+         "Ben (party of 2)",
+         "Cy (party of 1)"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "cancel",
+      {
+       "seats": 2
+      }
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "free seats": 1,
+        "offered a table": [
+         "Ana (party of 1)"
+        ],
+        "waiting": [
+         "Ben (party of 2)",
+         "Cy (party of 1)"
+        ]
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "free seats": 0,
+        "offered a table": [
+         "Ana (party of 1)",
+         "Cy (party of 1)"
+        ],
+        "waiting": [
+         "Ben (party of 2)"
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "bounds": {
+    "states": 0,
+    "depth": 4,
+    "shortest": false
+   }
+  }
+ ],
+ "defects": [],
+ "discarded": [],
+ "harness": "",
+ "seconds": 0
+}

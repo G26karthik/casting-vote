@@ -1,0 +1,13 @@
+{
+ "title": "The commit my saved test missed",
+ "hook": "My test passed. My decision was broken anyway.",
+ "sub": "Real history from the agent on the demo repository. I had voted: hold seats until the first party in line fits. Commit 2f005ae kept my test green.",
+ "mine": "Before commit 2f005ae",
+ "theirs": "After commit 2f005ae",
+ "caught": true,
+ "labels": {
+  "join": "{name} joins the waitlist, party of {size}",
+  "cancel": "{seats} seats free up"
+ },
+ "sha": "2f005ae"
+}

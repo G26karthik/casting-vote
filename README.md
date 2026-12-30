@@ -13,6 +13,10 @@ decision itself.
 
 It runs after a push. It warns; it does not block a merge.
 
+One catch from its own history: after I voted to hold seats for the first party in line, commit `2f005ae` let a
+smaller party jump the queue while my saved test stayed green. The second look flagged it. The page shows both versions
+side by side under "The commit my saved test missed".
+
 <!-- DEMO: public URL and video go here at submission -->
 
 ## What it does on its own
@@ -40,6 +44,15 @@ Together they answer a later commit in one of three ways:
 A failed or unfinished check is reported as that, never as quiet, and is retried up to three times.
 The page shows the history under "What it did on its own".
 
+## Why Box
+
+My rules and my decisions have to outlive any one commit, and I have to be able to read them without this tool.
+
+- **Rules go in.** A policy file in Box is read on every new commit. When it already answers the point, there is no
+  question: the commit is reported as breaking my sentence. The page shows the same change with and without that line.
+- **Decisions come out.** Each vote is a runnable test, filed in a Box folder, next to the rules it came from.
+- **No Box token on the machine.** The Fly connector adds it. The two machines that run code cannot reach Box at all.
+
 ## Where Fly comes in
 
 | Sprite | Runs | Can reach |
@@ -47,6 +60,9 @@ The page shows the history under "What it did on its own".
 | `casting-vote` | the page and the agent (a Sprite automation wakes it every 30 minutes) | GitHub, Box and Anthropic connectors; the two universes |
 | `casting-vote-universe-a` | what your agent built, and the difference search | nothing: deny-all egress, connectors answer 403 |
 | `casting-vote-universe-b` | the other reading (forked from universe-a) | nothing, the same way |
+
+The Sprites are persistent on purpose: the controller's disk holds the last commit it read, my saved tests and the
+history, so it can sleep for days and pick up where it stopped, and the two sealed machines stay set up between checks.
 
 Model-written code is untrusted, so it never runs on the machine that can reach your accounts. No API key or token is
 stored for GitHub, Box or Claude: the connectors add them outside the Sprite. Each world on the page says which Sprite

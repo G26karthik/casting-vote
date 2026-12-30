@@ -98,7 +98,8 @@ def actions(c):
 
 
 def public_case(cid, c):
-    return {"harness": c["recorded"].get("harness", ""),
+    saved = c["folder"] / "saved_test.py"
+    return {"harness": c["recorded"].get("harness", ""), "saved_test": saved.read_text(encoding="utf-8") if saved.exists() else "",
             "id": cid, "meta": c["meta"], "request": c["case"]["REQUEST.md"], "rules": c["case"]["RULES.md"],
             "actions": actions(c), "seconds": c["recorded"]["seconds"],
             "questions": [{**{k: q[k] for k in ("question", "headline", "built", "rival", "sequence", "bounds")},

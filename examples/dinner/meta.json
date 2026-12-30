@@ -1,7 +1,7 @@
 {
  "title": "New Year's Eve dinner",
  "hook": "My coding agent decided who gets the last seat.",
- "sub": "I asked it to hand freed seats to the waitlist. It did, and the tests passed. I never said who goes first.",
+ "sub": "I asked it to hand freed seats to the waitlist. It did, and the tests passed. I never said who goes first. One vote from me now guards every later commit.",
  "labels": {
   "join": "{name} joins the waitlist, party of {size}",
   "cancel": "{seats} seat frees up"
