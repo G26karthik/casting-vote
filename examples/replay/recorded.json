@@ -1,0 +1,445 @@
+{
+ "questions": [
+  {
+   "question": "When two bills share a name but not a category, should changing one change both?",
+   "built": "Stopping or reducing one also changes the other same-named bill.",
+   "rival": "Only the chosen category changes when a payment shows its category.",
+   "rule": null,
+   "rival_src": "import json\nfrom dataclasses import dataclass\nfrom enum import Enum\nclass ExpenseCategory(Enum):\n    GROCERIES = \"groceries\"\n    TRANSPORT = \"transport\"\n    DINING = \"dining\"\n    SALARY = \"salary\"\n    UTILITIES = \"utilities\"\n    RENT = \"rent\"\n    CLOUD_STORAGE = \"cloud_storage\"\n    SHOPPING = \"shopping\"\n    STREAMING = \"streaming\"\n    DEBT_REPAYMENT = \"debt_repayment\"\n    ENTERTAINMENT = \"entertainment\"\n    INSURANCE = \"insurance\"\n    MUSIC_SUBSCRIPTION = \"music_subscription\"\n    HEALTHCARE = \"healthcare\"\n    DELIVERY_MEMBERSHIP = \"delivery_membership\"\n    EDUCATION = \"education\"\n    HOUSING = \"housing\"\n    GYM = \"gym\"\n    FAMILY_SUPPORT = \"family_support\"\n    INVESTMENT = \"investment\"\n    WORK_EXPENSE = \"work_expense\"\n    WINDFALL = \"windfall\"\nclass FlowKind:\n    SETTLED_RECURRING_PROJECTION = 1\n@dataclass(frozen=True)\nclass CashFlow:\n    flow_date: int\n    amount: int\n    kind: int\n    label: str\n@dataclass(frozen=True)\nclass FlexibleStreamCandidate:\n    category: ExpenseCategory\n    description: str\n    canonical_event_id: str\n@dataclass(frozen=True)\nclass StopChange:\n    event_id: str\n@dataclass(frozen=True)\nclass ReduceChange:\n    event_id: str\n    new_amount: int\nSpendingChange = Decimal = None\ndef apply_spending_changes_to_flows(\n    flows, changes, stream_candidates,\n) :\n    \"\"\"Apply savings from spending changes to forward cash flows.\n    \n    - 'stop:<event_id>': completely cancels future occurrences of that recurring stream.\n    - 'reduce_to:<event_id>:<new_amount>': reduces debit of future occurrences to new_amount.\n    Only applies to FlowKind.SETTLED_RECURRING_PROJECTION; never touches reserved pending\n    debits, explicit scheduled events, or essential variable spend.\n    \"\"\"\n    if not changes:\n        return flows\n\n    event_to_stream = {sc.canonical_event_id: sc for sc in stream_candidates}\n    modified_flows: list = []\n\n    stop_descriptions: list = []\n    reduce_map: dict = {}\n\n    for ch in changes:\n        sc = event_to_stream.get(ch.event_id)\n        if sc is None:\n            continue\n        if isinstance(ch, StopChange):\n            stop_descriptions.append((sc.description, sc.category.value))\n        elif isinstance(ch, ReduceChange):\n            reduce_map[(sc.description, sc.category.value)] = ch.new_amount\n\n    def _matches_stream(stream_key, flow_lbl: str) -> bool:\n        stream_desc, category = stream_key\n        s_clean = stream_desc.strip().lower()\n        lbl_clean = flow_lbl.strip().lower()\n        if lbl_clean.endswith(\" (reduced)\"):\n            lbl_clean = lbl_clean[:-10].strip()\n        if \": \" in lbl_clean:\n            prefix, desc_part = lbl_clean.split(\": \", 1)\n            return desc_part.strip() == s_clean and prefix.removeprefix(\"recurring \").strip() == category\n        return lbl_clean == s_clean or lbl_clean == f\"recurring {s_clean}\"\n\n    for flow in flows:\n        if flow.kind != FlowKind.SETTLED_RECURRING_PROJECTION:\n            modified_flows.append(flow)\n            continue\n\n        matched_stop = False\n        matched_reduce = None\n\n        flow_lbl = flow.label.lower()\n        for s_desc in stop_descriptions:\n            if _matches_stream(s_desc, flow_lbl):\n                matched_stop = True\n                break\n\n        if matched_stop:\n            # Flow is completely stopped\n            continue\n\n        for r_desc, min_amt in reduce_map.items():\n            if _matches_stream(r_desc, flow_lbl):\n                matched_reduce = min_amt\n                break\n\n        if matched_reduce is not None:\n            # Debit flow amount is negative Decimal; reduce magnitude to matched_reduce\n            new_amt = -abs(matched_reduce)\n            modified_flows.append(\n                CashFlow(\n                    flow_date=flow.flow_date,\n                    amount=new_amt,\n                    kind=flow.kind,\n                    label=flow.label + \" (reduced)\",\n                )\n            )\n        else:\n            modified_flows.append(flow)\n\n    return tuple(modified_flows)\n\n\n# ---- harness written by Casting Vote: how it drives and watches this module ----\nACTIONS = {\n    \"stop_bill\": {\"event_id\": [\"g1\", \"g2\", \"v1\"]},\n    \"reduce_bill\": {\"event_id\": [\"g1\", \"g2\", \"v1\"], \"new_amount\": [0, 15, 60]},\n}\n\n_STREAMS = (\n    FlexibleStreamCandidate(ExpenseCategory.GYM, \"gym pass\", \"g1\"),\n    FlexibleStreamCandidate(ExpenseCategory.SHOPPING, \"gym pass\", \"g2\"),\n    FlexibleStreamCandidate(ExpenseCategory.STREAMING, \"video plus\", \"v1\"),\n)\n\n_FLOWS = (\n    CashFlow(1, -40, FlowKind.SETTLED_RECURRING_PROJECTION, \"recurring gym: gym pass\"),\n    CashFlow(1, -15, FlowKind.SETTLED_RECURRING_PROJECTION, \"recurring video plus\"),\n    CashFlow(8, -25, FlowKind.SETTLED_RECURRING_PROJECTION, \"shopping: gym pass\"),\n    CashFlow(15, -40, FlowKind.SETTLED_RECURRING_PROJECTION, \"Gym Pass\"),\n    # 2 stands for any flow that is not a recurring projection, such as a scheduled payment\n    CashFlow(15, -40, 2, \"gym: gym pass\"),\n)\n\n\ndef setup(db):\n    db.execute(\"CREATE TABLE moves (seq INTEGER PRIMARY KEY, event_id TEXT, new_amount INTEGER)\")\n\n\ndef _saved_changes(db):\n    rows = db.execute(\"SELECT event_id, new_amount FROM moves ORDER BY seq\").fetchall()\n    return tuple(\n        StopChange(event_id) if new_amount is None else ReduceChange(event_id, new_amount)\n        for event_id, new_amount in rows\n    )\n\n\ndef _save_change(db, change, new_amount):\n    apply_spending_changes_to_flows(_FLOWS, _saved_changes(db) + (change,), _STREAMS)\n    db.execute(\"INSERT INTO moves (event_id, new_amount) VALUES (?, ?)\", (change.event_id, new_amount))\n\n\ndef stop_bill(db, event_id):\n    _save_change(db, StopChange(event_id), None)\n\n\ndef reduce_bill(db, event_id, new_amount):\n    _save_change(db, ReduceChange(event_id, new_amount), new_amount)\n\n\ndef observe(db):\n    changes = _saved_changes(db)\n    flows = apply_spending_changes_to_flows(_FLOWS, changes, _STREAMS)\n    return {\n        \"bills you can change\": [\n            f\"{s.canonical_event_id}: {s.description} ({s.category.value})\" for s in _STREAMS\n        ],\n        \"changes asked for\": [\n            f\"stop {c.event_id}\" if isinstance(c, StopChange) else f\"reduce {c.event_id} to {c.new_amount}\"\n            for c in changes\n        ],\n        \"upcoming payments\": [\n            f\"day {f.flow_date}: {f.label}, {abs(f.amount)}\"\n            + (\"\" if f.kind == FlowKind.SETTLED_RECURRING_PROJECTION else \" (scheduled)\")\n            for f in flows\n        ],\n    }\n",
+   "sequence": [
+    [
+     "stop_bill",
+     {
+      "event_id": "g1"
+     }
+    ]
+   ],
+   "bounds": {
+    "states": 1,
+    "depth": 1,
+    "exhaustive": true,
+    "walks": 0,
+    "shortest": true
+   },
+   "trace": [
+    {
+     "action": null,
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "bills you can change": [
+         "g1: gym pass (gym)",
+         "g2: gym pass (shopping)",
+         "v1: video plus (streaming)"
+        ],
+        "changes asked for": [],
+        "upcoming payments": [
+         "day 1: recurring gym: gym pass, 40",
+         "day 1: recurring video plus, 15",
+         "day 8: shopping: gym pass, 25",
+         "day 15: Gym Pass, 40",
+         "day 15: gym: gym pass, 40 (scheduled)"
+        ]
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "bills you can change": [
+         "g1: gym pass (gym)",
+         "g2: gym pass (shopping)",
+         "v1: video plus (streaming)"
+        ],
+        "changes asked for": [],
+        "upcoming payments": [
+         "day 1: recurring gym: gym pass, 40",
+         "day 1: recurring video plus, 15",
+         "day 8: shopping: gym pass, 25",
+         "day 15: Gym Pass, 40",
+         "day 15: gym: gym pass, 40 (scheduled)"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "stop_bill",
+      {
+       "event_id": "g1"
+      }
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "bills you can change": [
+         "g1: gym pass (gym)",
+         "g2: gym pass (shopping)",
+         "v1: video plus (streaming)"
+        ],
+        "changes asked for": [
+         "stop g1"
+        ],
+        "upcoming payments": [
+         "day 1: recurring video plus, 15",
+         "day 15: gym: gym pass, 40 (scheduled)"
+        ]
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "bills you can change": [
+         "g1: gym pass (gym)",
+         "g2: gym pass (shopping)",
+         "v1: video plus (streaming)"
+        ],
+        "changes asked for": [
+         "stop g1"
+        ],
+        "upcoming payments": [
+         "day 1: recurring video plus, 15",
+         "day 8: shopping: gym pass, 25",
+         "day 15: gym: gym pass, 40 (scheduled)"
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "headline": "The 25 shopping gym pass vanishes when the other gym pass is stopped, instead of staying due.",
+   "matters": 4
+  },
+  {
+   "question": "If someone stops a bill, then later chooses to reduce it, which choice counts?",
+   "built": "Stop always wins; the later reduction is ignored.",
+   "rival": "The latest choice wins, so the bill returns at the reduced amount.",
+   "rule": null,
+   "rival_src": "import json\nfrom dataclasses import dataclass\nfrom enum import Enum\nclass ExpenseCategory(Enum):\n    GROCERIES = \"groceries\"\n    TRANSPORT = \"transport\"\n    DINING = \"dining\"\n    SALARY = \"salary\"\n    UTILITIES = \"utilities\"\n    RENT = \"rent\"\n    CLOUD_STORAGE = \"cloud_storage\"\n    SHOPPING = \"shopping\"\n    STREAMING = \"streaming\"\n    DEBT_REPAYMENT = \"debt_repayment\"\n    ENTERTAINMENT = \"entertainment\"\n    INSURANCE = \"insurance\"\n    MUSIC_SUBSCRIPTION = \"music_subscription\"\n    HEALTHCARE = \"healthcare\"\n    DELIVERY_MEMBERSHIP = \"delivery_membership\"\n    EDUCATION = \"education\"\n    HOUSING = \"housing\"\n    GYM = \"gym\"\n    FAMILY_SUPPORT = \"family_support\"\n    INVESTMENT = \"investment\"\n    WORK_EXPENSE = \"work_expense\"\n    WINDFALL = \"windfall\"\nclass FlowKind:\n    SETTLED_RECURRING_PROJECTION = 1\n@dataclass(frozen=True)\nclass CashFlow:\n    flow_date: int\n    amount: int\n    kind: int\n    label: str\n@dataclass(frozen=True)\nclass FlexibleStreamCandidate:\n    category: ExpenseCategory\n    description: str\n    canonical_event_id: str\n@dataclass(frozen=True)\nclass StopChange:\n    event_id: str\n@dataclass(frozen=True)\nclass ReduceChange:\n    event_id: str\n    new_amount: int\nSpendingChange = Decimal = None\ndef apply_spending_changes_to_flows(\n    flows, changes, stream_candidates,\n) :\n    \"\"\"Apply savings from spending changes to forward cash flows.\n    \n    - 'stop:<event_id>': completely cancels future occurrences of that recurring stream.\n    - 'reduce_to:<event_id>:<new_amount>': reduces debit of future occurrences to new_amount.\n    Only applies to FlowKind.SETTLED_RECURRING_PROJECTION; never touches reserved pending\n    debits, explicit scheduled events, or essential variable spend.\n    \"\"\"\n    if not changes:\n        return flows\n\n    event_to_stream = {sc.canonical_event_id: sc for sc in stream_candidates}\n    modified_flows: list = []\n\n    stop_descriptions: list = []\n    reduce_map: dict = {}\n\n    for ch in changes:\n        sc = event_to_stream.get(ch.event_id)\n        if sc is None:\n            continue\n        if isinstance(ch, StopChange):\n            stop_descriptions.append(sc.description)\n            reduce_map.pop(sc.description, None)\n        elif isinstance(ch, ReduceChange):\n            reduce_map[sc.description] = ch.new_amount\n            stop_descriptions[:] = [d for d in stop_descriptions if d != sc.description]\n\n    def _matches_stream(stream_desc: str, flow_lbl: str) -> bool:\n        s_clean = stream_desc.strip().lower()\n        lbl_clean = flow_lbl.strip().lower()\n        if lbl_clean.endswith(\" (reduced)\"):\n            lbl_clean = lbl_clean[:-10].strip()\n        if \": \" in lbl_clean:\n            desc_part = lbl_clean.split(\": \", 1)[1].strip()\n            return desc_part == s_clean\n        return lbl_clean == s_clean or lbl_clean == f\"recurring {s_clean}\"\n\n    for flow in flows:\n        if flow.kind != FlowKind.SETTLED_RECURRING_PROJECTION:\n            modified_flows.append(flow)\n            continue\n\n        matched_stop = False\n        matched_reduce = None\n\n        flow_lbl = flow.label.lower()\n        for s_desc in stop_descriptions:\n            if _matches_stream(s_desc, flow_lbl):\n                matched_stop = True\n                break\n\n        if matched_stop:\n            # Flow is completely stopped\n            continue\n\n        for r_desc, min_amt in reduce_map.items():\n            if _matches_stream(r_desc, flow_lbl):\n                matched_reduce = min_amt\n                break\n\n        if matched_reduce is not None:\n            # Debit flow amount is negative Decimal; reduce magnitude to matched_reduce\n            new_amt = -abs(matched_reduce)\n            modified_flows.append(\n                CashFlow(\n                    flow_date=flow.flow_date,\n                    amount=new_amt,\n                    kind=flow.kind,\n                    label=flow.label + \" (reduced)\",\n                )\n            )\n        else:\n            modified_flows.append(flow)\n\n    return tuple(modified_flows)\n\n\n# ---- harness written by Casting Vote: how it drives and watches this module ----\nACTIONS = {\n    \"stop_bill\": {\"event_id\": [\"g1\", \"g2\", \"v1\"]},\n    \"reduce_bill\": {\"event_id\": [\"g1\", \"g2\", \"v1\"], \"new_amount\": [0, 15, 60]},\n}\n\n_STREAMS = (\n    FlexibleStreamCandidate(ExpenseCategory.GYM, \"gym pass\", \"g1\"),\n    FlexibleStreamCandidate(ExpenseCategory.SHOPPING, \"gym pass\", \"g2\"),\n    FlexibleStreamCandidate(ExpenseCategory.STREAMING, \"video plus\", \"v1\"),\n)\n\n_FLOWS = (\n    CashFlow(1, -40, FlowKind.SETTLED_RECURRING_PROJECTION, \"recurring gym: gym pass\"),\n    CashFlow(1, -15, FlowKind.SETTLED_RECURRING_PROJECTION, \"recurring video plus\"),\n    CashFlow(8, -25, FlowKind.SETTLED_RECURRING_PROJECTION, \"shopping: gym pass\"),\n    CashFlow(15, -40, FlowKind.SETTLED_RECURRING_PROJECTION, \"Gym Pass\"),\n    # 2 stands for any flow that is not a recurring projection, such as a scheduled payment\n    CashFlow(15, -40, 2, \"gym: gym pass\"),\n)\n\n\ndef setup(db):\n    db.execute(\"CREATE TABLE moves (seq INTEGER PRIMARY KEY, event_id TEXT, new_amount INTEGER)\")\n\n\ndef _saved_changes(db):\n    rows = db.execute(\"SELECT event_id, new_amount FROM moves ORDER BY seq\").fetchall()\n    return tuple(\n        StopChange(event_id) if new_amount is None else ReduceChange(event_id, new_amount)\n        for event_id, new_amount in rows\n    )\n\n\ndef _save_change(db, change, new_amount):\n    apply_spending_changes_to_flows(_FLOWS, _saved_changes(db) + (change,), _STREAMS)\n    db.execute(\"INSERT INTO moves (event_id, new_amount) VALUES (?, ?)\", (change.event_id, new_amount))\n\n\ndef stop_bill(db, event_id):\n    _save_change(db, StopChange(event_id), None)\n\n\ndef reduce_bill(db, event_id, new_amount):\n    _save_change(db, ReduceChange(event_id, new_amount), new_amount)\n\n\ndef observe(db):\n    changes = _saved_changes(db)\n    flows = apply_spending_changes_to_flows(_FLOWS, changes, _STREAMS)\n    return {\n        \"bills you can change\": [\n            f\"{s.canonical_event_id}: {s.description} ({s.category.value})\" for s in _STREAMS\n        ],\n        \"changes asked for\": [\n            f\"stop {c.event_id}\" if isinstance(c, StopChange) else f\"reduce {c.event_id} to {c.new_amount}\"\n            for c in changes\n        ],\n        \"upcoming payments\": [\n            f\"day {f.flow_date}: {f.label}, {abs(f.amount)}\"\n            + (\"\" if f.kind == FlowKind.SETTLED_RECURRING_PROJECTION else \" (scheduled)\")\n            for f in flows\n        ],\n    }\n",
+   "sequence": [
+    [
+     "stop_bill",
+     {
+      "event_id": "g1"
+     }
+    ],
+    [
+     "reduce_bill",
+     {
+      "event_id": "g1",
+      "new_amount": 0
+     }
+    ]
+   ],
+   "bounds": {
+    "states": 13,
+    "depth": 2,
+    "exhaustive": true,
+    "walks": 0,
+    "shortest": true
+   },
+   "trace": [
+    {
+     "action": null,
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "bills you can change": [
+         "g1: gym pass (gym)",
+         "g2: gym pass (shopping)",
+         "v1: video plus (streaming)"
+        ],
+        "changes asked for": [],
+        "upcoming payments": [
+         "day 1: recurring gym: gym pass, 40",
+         "day 1: recurring video plus, 15",
+         "day 8: shopping: gym pass, 25",
+         "day 15: Gym Pass, 40",
+         "day 15: gym: gym pass, 40 (scheduled)"
+        ]
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "bills you can change": [
+         "g1: gym pass (gym)",
+         "g2: gym pass (shopping)",
+         "v1: video plus (streaming)"
+        ],
+        "changes asked for": [],
+        "upcoming payments": [
+         "day 1: recurring gym: gym pass, 40",
+         "day 1: recurring video plus, 15",
+         "day 8: shopping: gym pass, 25",
+         "day 15: Gym Pass, 40",
+         "day 15: gym: gym pass, 40 (scheduled)"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "stop_bill",
+      {
+       "event_id": "g1"
+      }
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "bills you can change": [
+         "g1: gym pass (gym)",
+         "g2: gym pass (shopping)",
+         "v1: video plus (streaming)"
+        ],
+        "changes asked for": [
+         "stop g1"
+        ],
+        "upcoming payments": [
+         "day 1: recurring video plus, 15",
+         "day 15: gym: gym pass, 40 (scheduled)"
+        ]
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "bills you can change": [
+         "g1: gym pass (gym)",
+         "g2: gym pass (shopping)",
+         "v1: video plus (streaming)"
+        ],
+        "changes asked for": [
+         "stop g1"
+        ],
+        "upcoming payments": [
+         "day 1: recurring video plus, 15",
+         "day 15: gym: gym pass, 40 (scheduled)"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "reduce_bill",
+      {
+       "event_id": "g1",
+       "new_amount": 0
+      }
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "bills you can change": [
+         "g1: gym pass (gym)",
+         "g2: gym pass (shopping)",
+         "v1: video plus (streaming)"
+        ],
+        "changes asked for": [
+         "stop g1",
+         "reduce g1 to 0"
+        ],
+        "upcoming payments": [
+         "day 1: recurring video plus, 15",
+         "day 15: gym: gym pass, 40 (scheduled)"
+        ]
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "bills you can change": [
+         "g1: gym pass (gym)",
+         "g2: gym pass (shopping)",
+         "v1: video plus (streaming)"
+        ],
+        "changes asked for": [
+         "stop g1",
+         "reduce g1 to 0"
+        ],
+        "upcoming payments": [
+         "day 1: recurring gym: gym pass (reduced), 0",
+         "day 1: recurring video plus, 15",
+         "day 8: shopping: gym pass (reduced), 0",
+         "day 15: Gym Pass (reduced), 0",
+         "day 15: gym: gym pass, 40 (scheduled)"
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "headline": "The stopped gym pass stays removed after a reduction to 0, instead of returning as 0 entries.",
+   "matters": 2
+  }
+ ],
+ "defects": [
+  {
+   "question": "If someone picks a \"reduced\" amount higher than a payment, should that payment go up?",
+   "built": "Sets every matching payment to the chosen amount, even if higher.",
+   "rival": "A reduction only lowers payments; smaller ones stay unchanged.",
+   "rule": "Apply savings from the user's chosen spending changes (stop or reduce a recurring payment) to the forward cash flows.",
+   "rival_src": "import json\nfrom dataclasses import dataclass\nfrom enum import Enum\nclass ExpenseCategory(Enum):\n    GROCERIES = \"groceries\"\n    TRANSPORT = \"transport\"\n    DINING = \"dining\"\n    SALARY = \"salary\"\n    UTILITIES = \"utilities\"\n    RENT = \"rent\"\n    CLOUD_STORAGE = \"cloud_storage\"\n    SHOPPING = \"shopping\"\n    STREAMING = \"streaming\"\n    DEBT_REPAYMENT = \"debt_repayment\"\n    ENTERTAINMENT = \"entertainment\"\n    INSURANCE = \"insurance\"\n    MUSIC_SUBSCRIPTION = \"music_subscription\"\n    HEALTHCARE = \"healthcare\"\n    DELIVERY_MEMBERSHIP = \"delivery_membership\"\n    EDUCATION = \"education\"\n    HOUSING = \"housing\"\n    GYM = \"gym\"\n    FAMILY_SUPPORT = \"family_support\"\n    INVESTMENT = \"investment\"\n    WORK_EXPENSE = \"work_expense\"\n    WINDFALL = \"windfall\"\nclass FlowKind:\n    SETTLED_RECURRING_PROJECTION = 1\n@dataclass(frozen=True)\nclass CashFlow:\n    flow_date: int\n    amount: int\n    kind: int\n    label: str\n@dataclass(frozen=True)\nclass FlexibleStreamCandidate:\n    category: ExpenseCategory\n    description: str\n    canonical_event_id: str\n@dataclass(frozen=True)\nclass StopChange:\n    event_id: str\n@dataclass(frozen=True)\nclass ReduceChange:\n    event_id: str\n    new_amount: int\nSpendingChange = Decimal = None\ndef apply_spending_changes_to_flows(\n    flows, changes, stream_candidates,\n) :\n    \"\"\"Apply savings from spending changes to forward cash flows.\n    \n    - 'stop:<event_id>': completely cancels future occurrences of that recurring stream.\n    - 'reduce_to:<event_id>:<new_amount>': reduces debit of future occurrences to new_amount.\n    Only applies to FlowKind.SETTLED_RECURRING_PROJECTION; never touches reserved pending\n    debits, explicit scheduled events, or essential variable spend.\n    \"\"\"\n    if not changes:\n        return flows\n\n    event_to_stream = {sc.canonical_event_id: sc for sc in stream_candidates}\n    modified_flows: list = []\n\n    stop_descriptions: list = []\n    reduce_map: dict = {}\n\n    for ch in changes:\n        sc = event_to_stream.get(ch.event_id)\n        if sc is None:\n            continue\n        if isinstance(ch, StopChange):\n            stop_descriptions.append(sc.description)\n        elif isinstance(ch, ReduceChange):\n            reduce_map[sc.description] = ch.new_amount\n\n    def _matches_stream(stream_desc: str, flow_lbl: str) -> bool:\n        s_clean = stream_desc.strip().lower()\n        lbl_clean = flow_lbl.strip().lower()\n        if lbl_clean.endswith(\" (reduced)\"):\n            lbl_clean = lbl_clean[:-10].strip()\n        if \": \" in lbl_clean:\n            desc_part = lbl_clean.split(\": \", 1)[1].strip()\n            return desc_part == s_clean\n        return lbl_clean == s_clean or lbl_clean == f\"recurring {s_clean}\"\n\n    for flow in flows:\n        if flow.kind != FlowKind.SETTLED_RECURRING_PROJECTION:\n            modified_flows.append(flow)\n            continue\n\n        matched_stop = False\n        matched_reduce = None\n\n        flow_lbl = flow.label.lower()\n        for s_desc in stop_descriptions:\n            if _matches_stream(s_desc, flow_lbl):\n                matched_stop = True\n                break\n\n        if matched_stop:\n            # Flow is completely stopped\n            continue\n\n        for r_desc, min_amt in reduce_map.items():\n            if _matches_stream(r_desc, flow_lbl):\n                matched_reduce = min_amt\n                break\n\n        if matched_reduce is not None and abs(matched_reduce) < abs(flow.amount):\n            # Debit flow amount is negative Decimal; reduce magnitude to matched_reduce\n            new_amt = -abs(matched_reduce)\n            modified_flows.append(\n                CashFlow(\n                    flow_date=flow.flow_date,\n                    amount=new_amt,\n                    kind=flow.kind,\n                    label=flow.label + \" (reduced)\",\n                )\n            )\n        else:\n            modified_flows.append(flow)\n\n    return tuple(modified_flows)\n\n\n# ---- harness written by Casting Vote: how it drives and watches this module ----\nACTIONS = {\n    \"stop_bill\": {\"event_id\": [\"g1\", \"g2\", \"v1\"]},\n    \"reduce_bill\": {\"event_id\": [\"g1\", \"g2\", \"v1\"], \"new_amount\": [0, 15, 60]},\n}\n\n_STREAMS = (\n    FlexibleStreamCandidate(ExpenseCategory.GYM, \"gym pass\", \"g1\"),\n    FlexibleStreamCandidate(ExpenseCategory.SHOPPING, \"gym pass\", \"g2\"),\n    FlexibleStreamCandidate(ExpenseCategory.STREAMING, \"video plus\", \"v1\"),\n)\n\n_FLOWS = (\n    CashFlow(1, -40, FlowKind.SETTLED_RECURRING_PROJECTION, \"recurring gym: gym pass\"),\n    CashFlow(1, -15, FlowKind.SETTLED_RECURRING_PROJECTION, \"recurring video plus\"),\n    CashFlow(8, -25, FlowKind.SETTLED_RECURRING_PROJECTION, \"shopping: gym pass\"),\n    CashFlow(15, -40, FlowKind.SETTLED_RECURRING_PROJECTION, \"Gym Pass\"),\n    # 2 stands for any flow that is not a recurring projection, such as a scheduled payment\n    CashFlow(15, -40, 2, \"gym: gym pass\"),\n)\n\n\ndef setup(db):\n    db.execute(\"CREATE TABLE moves (seq INTEGER PRIMARY KEY, event_id TEXT, new_amount INTEGER)\")\n\n\ndef _saved_changes(db):\n    rows = db.execute(\"SELECT event_id, new_amount FROM moves ORDER BY seq\").fetchall()\n    return tuple(\n        StopChange(event_id) if new_amount is None else ReduceChange(event_id, new_amount)\n        for event_id, new_amount in rows\n    )\n\n\ndef _save_change(db, change, new_amount):\n    apply_spending_changes_to_flows(_FLOWS, _saved_changes(db) + (change,), _STREAMS)\n    db.execute(\"INSERT INTO moves (event_id, new_amount) VALUES (?, ?)\", (change.event_id, new_amount))\n\n\ndef stop_bill(db, event_id):\n    _save_change(db, StopChange(event_id), None)\n\n\ndef reduce_bill(db, event_id, new_amount):\n    _save_change(db, ReduceChange(event_id, new_amount), new_amount)\n\n\ndef observe(db):\n    changes = _saved_changes(db)\n    flows = apply_spending_changes_to_flows(_FLOWS, changes, _STREAMS)\n    return {\n        \"bills you can change\": [\n            f\"{s.canonical_event_id}: {s.description} ({s.category.value})\" for s in _STREAMS\n        ],\n        \"changes asked for\": [\n            f\"stop {c.event_id}\" if isinstance(c, StopChange) else f\"reduce {c.event_id} to {c.new_amount}\"\n            for c in changes\n        ],\n        \"upcoming payments\": [\n            f\"day {f.flow_date}: {f.label}, {abs(f.amount)}\"\n            + (\"\" if f.kind == FlowKind.SETTLED_RECURRING_PROJECTION else \" (scheduled)\")\n            for f in flows\n        ],\n    }\n",
+   "sequence": [
+    [
+     "reduce_bill",
+     {
+      "event_id": "g1",
+      "new_amount": 60
+     }
+    ]
+   ],
+   "bounds": {
+    "states": 1,
+    "depth": 1,
+    "exhaustive": true,
+    "walks": 0,
+    "shortest": true
+   },
+   "trace": [
+    {
+     "action": null,
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "bills you can change": [
+         "g1: gym pass (gym)",
+         "g2: gym pass (shopping)",
+         "v1: video plus (streaming)"
+        ],
+        "changes asked for": [],
+        "upcoming payments": [
+         "day 1: recurring gym: gym pass, 40",
+         "day 1: recurring video plus, 15",
+         "day 8: shopping: gym pass, 25",
+         "day 15: Gym Pass, 40",
+         "day 15: gym: gym pass, 40 (scheduled)"
+        ]
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "bills you can change": [
+         "g1: gym pass (gym)",
+         "g2: gym pass (shopping)",
+         "v1: video plus (streaming)"
+        ],
+        "changes asked for": [],
+        "upcoming payments": [
+         "day 1: recurring gym: gym pass, 40",
+         "day 1: recurring video plus, 15",
+         "day 8: shopping: gym pass, 25",
+         "day 15: Gym Pass, 40",
+         "day 15: gym: gym pass, 40 (scheduled)"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "reduce_bill",
+      {
+       "event_id": "g1",
+       "new_amount": 60
+      }
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "bills you can change": [
+         "g1: gym pass (gym)",
+         "g2: gym pass (shopping)",
+         "v1: video plus (streaming)"
+        ],
+        "changes asked for": [
+         "reduce g1 to 60"
+        ],
+        "upcoming payments": [
+         "day 1: recurring gym: gym pass (reduced), 60",
+         "day 1: recurring video plus, 15",
+         "day 8: shopping: gym pass (reduced), 60",
+         "day 15: Gym Pass (reduced), 60",
+         "day 15: gym: gym pass, 40 (scheduled)"
+        ]
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "bills you can change": [
+         "g1: gym pass (gym)",
+         "g2: gym pass (shopping)",
+         "v1: video plus (streaming)"
+        ],
+        "changes asked for": [
+         "reduce g1 to 60"
+        ],
+        "upcoming payments": [
+         "day 1: recurring gym: gym pass, 40",
+         "day 1: recurring video plus, 15",
+         "day 8: shopping: gym pass, 25",
+         "day 15: Gym Pass, 40",
+         "day 15: gym: gym pass, 40 (scheduled)"
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "headline": "Gym pass payments of 40 and 25 rise to 60 in the forecast, instead of staying unchanged.",
+   "matters": 4
+  }
+ ],
+ "discarded": [],
+ "harness": "\n\n# ---- harness written by Casting Vote: how it drives and watches this module ----\nACTIONS = {\n    \"stop_bill\": {\"event_id\": [\"g1\", \"g2\", \"v1\"]},\n    \"reduce_bill\": {\"event_id\": [\"g1\", \"g2\", \"v1\"], \"new_amount\": [0, 15, 60]},\n}\n\n_STREAMS = (\n    FlexibleStreamCandidate(ExpenseCategory.GYM, \"gym pass\", \"g1\"),\n    FlexibleStreamCandidate(ExpenseCategory.SHOPPING, \"gym pass\", \"g2\"),\n    FlexibleStreamCandidate(ExpenseCategory.STREAMING, \"video plus\", \"v1\"),\n)\n\n_FLOWS = (\n    CashFlow(1, -40, FlowKind.SETTLED_RECURRING_PROJECTION, \"recurring gym: gym pass\"),\n    CashFlow(1, -15, FlowKind.SETTLED_RECURRING_PROJECTION, \"recurring video plus\"),\n    CashFlow(8, -25, FlowKind.SETTLED_RECURRING_PROJECTION, \"shopping: gym pass\"),\n    CashFlow(15, -40, FlowKind.SETTLED_RECURRING_PROJECTION, \"Gym Pass\"),\n    # 2 stands for any flow that is not a recurring projection, such as a scheduled payment\n    CashFlow(15, -40, 2, \"gym: gym pass\"),\n)\n\n\ndef setup(db):\n    db.execute(\"CREATE TABLE moves (seq INTEGER PRIMARY KEY, event_id TEXT, new_amount INTEGER)\")\n\n\ndef _saved_changes(db):\n    rows = db.execute(\"SELECT event_id, new_amount FROM moves ORDER BY seq\").fetchall()\n    return tuple(\n        StopChange(event_id) if new_amount is None else ReduceChange(event_id, new_amount)\n        for event_id, new_amount in rows\n    )\n\n\ndef _save_change(db, change, new_amount):\n    apply_spending_changes_to_flows(_FLOWS, _saved_changes(db) + (change,), _STREAMS)\n    db.execute(\"INSERT INTO moves (event_id, new_amount) VALUES (?, ?)\", (change.event_id, new_amount))\n\n\ndef stop_bill(db, event_id):\n    _save_change(db, StopChange(event_id), None)\n\n\ndef reduce_bill(db, event_id, new_amount):\n    _save_change(db, ReduceChange(event_id, new_amount), new_amount)\n\n\ndef observe(db):\n    changes = _saved_changes(db)\n    flows = apply_spending_changes_to_flows(_FLOWS, changes, _STREAMS)\n    return {\n        \"bills you can change\": [\n            f\"{s.canonical_event_id}: {s.description} ({s.category.value})\" for s in _STREAMS\n        ],\n        \"changes asked for\": [\n            f\"stop {c.event_id}\" if isinstance(c, StopChange) else f\"reduce {c.event_id} to {c.new_amount}\"\n            for c in changes\n        ],\n        \"upcoming payments\": [\n            f\"day {f.flow_date}: {f.label}, {abs(f.amount)}\"\n            + (\"\" if f.kind == FlowKind.SETTLED_RECURRING_PROJECTION else \" (scheduled)\")\n            for f in flows\n        ],\n    }\n",
+ "existing_test_failures": [],
+ "errors": 0,
+ "actions": {
+  "stop_bill": {
+   "event_id": [
+    "g1",
+    "g2",
+    "v1"
+   ]
+  },
+  "reduce_bill": {
+   "event_id": [
+    "g1",
+    "g2",
+    "v1"
+   ],
+   "new_amount": [
+    0,
+    15,
+    60
+   ]
+  }
+ },
+ "seconds": 64.9
+}
