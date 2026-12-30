@@ -65,7 +65,9 @@ def seal():
         writing = event == "open" and (any(c in str(args[1]) for c in "wax+") or
                                        (isinstance(args[2], int) and args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT)))
         disk_db = event == "sqlite3.connect" and str(args[0]) != ":memory:"
-        secret = event == "open" and str(args[0]).startswith(("/proc", "/sys"))  # the parent's environment
+        secret = (event == "open" and not isinstance(args[0], int)  # the parent's environment, however it is spelled
+                  and ("/" + os.path.realpath(os.fsdecode(args[0])).replace("\\", "/").split(":")[-1].lstrip("/"))
+                  .startswith(("/proc/", "/sys/")))
         outside = (event.startswith(("os.", "subprocess.", "socket.", "shutil.", "ctypes.", "winreg.", "pty."))
                    and event not in ("os.listdir", "os.scandir"))
         if writing or disk_db or secret or outside or event == "sqlite3.load_extension":

@@ -74,6 +74,12 @@ class Safety(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "blocked"):
             sandbox.call("actions", {"src": src})
 
+    def test_the_process_block_holds_for_other_spellings_of_the_path(self):
+        for path in ("//proc/self/environ", "/tmp/../proc/self/environ", b"/proc/self/environ"):
+            src = f"import json\nACTIONS = {{}}\njson.codecs.builtins.open({path!r})\n"
+            with self.assertRaisesRegex(ValueError, "blocked", msg=repr(path)):
+                sandbox.call("actions", {"src": src})
+
     def test_a_deployment_never_runs_code_on_the_controller(self):
         with mock.patch.dict(os.environ, {"CV_REQUIRE_SPRITES": "1", "CV_UNIVERSE_A": ""}):
             with self.assertRaises(sandbox.Unavailable):
@@ -161,6 +167,18 @@ class Automation(Fresh):
                 agent.check_once()
         self.assertEqual(review.call_count, 3)
         self.assertEqual(web.timeline(owner=True)["entries"][-1]["kind"], "incomplete")
+
+    def test_no_question_is_posted_without_being_replayed_first(self):
+        item = lambda n: {"question": n, "headline": "h", "rival_src": "", "sequence": [], "trace": [{"worlds": [1, 2]}]}
+        found = {"questions": [item("first"), item("second")], "defects": [], "harness": ""}
+        commit = {"sha": "abc1234def", "parents": [], "commit": {"message": "change"}}
+        with mock.patch.object(connectors, "file_at", return_value=""), \
+                mock.patch.object(connectors, "box_policy", return_value=""), \
+                mock.patch.object(agent, "discover", return_value=found), \
+                mock.patch.object(agent, "confirmed", return_value=False), \
+                mock.patch.object(agent, "comment", return_value="") as said:
+            agent.review(commit, {"service": "app.py", "tests": "t.py", "rules": "R.md"})
+        self.assertEqual(said.call_args_list, [], "nothing that failed, or skipped, the replay is posted")
 
     def test_a_retry_does_not_comment_twice_or_mention_people(self):
         posted = []

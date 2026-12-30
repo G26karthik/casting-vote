@@ -77,11 +77,11 @@ def review(commit, config):
     else:
         used += ["other reading proposed by Claude", "difference searched on a sealed Sprite"]
     driven_src = case["app.py"] + result.get("harness", "")
-    shown = result["defects"] + result["questions"][:1]
+    shown = result["defects"] + result["questions"]  # any of them can end up on the page
     sure = [item for item in shown if confirmed(driven_src, item)]
     errors += len(shown) - len(sure)
     result["defects"] = [d for d in result["defects"] if d in sure]
-    result["questions"] = [q for q in result["questions"] if q in sure or q not in shown]
+    result["questions"] = [q for q in result["questions"] if q in sure]
     if sure:
         used.append("replayed on two Sprites side by side")
         meta = {"title": title, "hook": "Your agent made a call you did not.", "sub": f"Commit {short}: {title}", "live": True}

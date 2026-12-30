@@ -160,7 +160,8 @@ async function show(show) {
     reply = await api("/api/run", {case:c.id, q:qi, moves:moves.slice(0, show)},
       () => ticket === seen && say("idle", "Waking the two computers…"));
   } catch (e) {
-    if (ticket !== seen || !sameMoves() || show !== moves.length) throw e;
+    if (ticket !== seen) return;  // the visitor has moved on
+    if (!sameMoves() || show !== moves.length) throw e;
     draw(q.recorded, null); $("call").hidden = true;
     return say("idle", "The live replay is unavailable right now. This is what was recorded when the difference was found.");
   }
