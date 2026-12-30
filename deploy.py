@@ -77,7 +77,8 @@ def main():
     run("create", CONTROLLER, "--skip-console", "--label", "yc-controller", check=False)  # connectors are granted by label
     install(CONTROLLER, package, run)
     env = {"YC_DATA": f"{HOME}/data", "YC_OWNER_TOKEN": tokens["owner"], "YC_UNIVERSE_TOKEN": tokens["universe"],
-           "YC_UNIVERSE_A": f"http://http--{A}.sprite.internal", "YC_UNIVERSE_B": f"http://http--{B}.sprite.internal",
+           "YC_UNIVERSE_A": f"http://http--{A}--default.sprite.internal",
+           "YC_UNIVERSE_B": f"http://http--{B}--default.sprite.internal",
            "YC_LLM": config["llm_provider"], "YC_BASE_URL": config["llm_url"], "YC_MODEL": config["llm_model"],
            "YC_GITHUB_REPO": config["github_repo"], "YC_GITHUB_URL": config["github_url"], "YC_COMMENT": "1"}
     for key, name in (("box_url", "YC_BOX_URL"), ("box_policy_file", "YC_BOX_POLICY_FILE"),
