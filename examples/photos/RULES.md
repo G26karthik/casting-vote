@@ -1,0 +1,1 @@
+- Never delete the last copy of a photo.

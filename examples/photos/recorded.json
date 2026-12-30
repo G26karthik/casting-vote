@@ -1,0 +1,334 @@
+{
+  "questions": [
+    {
+      "question": "When a photo is in both Downloads and the Wedding album, which copy should stay?",
+      "built": "Keeps whichever copy was saved first, regardless of album.",
+      "rival": "Keep the Wedding album copy and remove the one in Downloads.",
+      "rule": null,
+      "rival_src": "ALBUMS = [\"Downloads\", \"Wedding album\"]\n\nACTIONS = {\n    \"save\": {\"album\": ALBUMS, \"photo\": [\"first dance\", \"the cake\"]},\n    \"remove_duplicates\": {},\n}\n\n\ndef setup(db):\n    db.execute(\"create table photos(id integer primary key, album text, photo text, unique(album, photo))\")\n    db.execute(\"create table bin(photo text, album text)\")\n\n\ndef save(db, album, photo):\n    if db.execute(\"select 1 from photos where album=? and photo=?\", (album, photo)).fetchone():\n        raise ValueError(\"already there\")\n    db.execute(\"insert into photos(album, photo) values (?, ?)\", (album, photo))\n\n\ndef remove_duplicates(db):\n    extra = \"id not in (select coalesce(min(case when album <> 'Downloads' then id end), min(id)) from photos group by photo)\"\n    db.execute(f\"insert into bin select photo, album from photos where {extra}\")\n    return db.execute(f\"delete from photos where {extra}\").rowcount\n\n\ndef observe(db):\n    view = {a: [p for p, in db.execute(\"select photo from photos where album=? order by photo\", (a,))] for a in ALBUMS}\n    view[\"deleted\"] = [f\"{p} from {a}\" for p, a in db.execute(\"select photo, album from bin order by photo, album\")]\n    return view\n",
+      "sequence": [
+        [
+          "save",
+          {
+            "album": "Downloads",
+            "photo": "first dance"
+          }
+        ],
+        [
+          "save",
+          {
+            "album": "Wedding album",
+            "photo": "first dance"
+          }
+        ],
+        [
+          "remove_duplicates",
+          {}
+        ]
+      ],
+      "bounds": {
+        "states": 17,
+        "depth": 3,
+        "exhaustive": true,
+        "walks": 0
+      },
+      "trace": [
+        {
+          "action": null,
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "Downloads": [],
+                "Wedding album": [],
+                "deleted": []
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "Downloads": [],
+                "Wedding album": [],
+                "deleted": []
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "save",
+            {
+              "album": "Downloads",
+              "photo": "first dance"
+            }
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "Downloads": [
+                  "first dance"
+                ],
+                "Wedding album": [],
+                "deleted": []
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "Downloads": [
+                  "first dance"
+                ],
+                "Wedding album": [],
+                "deleted": []
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "save",
+            {
+              "album": "Wedding album",
+              "photo": "first dance"
+            }
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "Downloads": [
+                  "first dance"
+                ],
+                "Wedding album": [
+                  "first dance"
+                ],
+                "deleted": []
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "Downloads": [
+                  "first dance"
+                ],
+                "Wedding album": [
+                  "first dance"
+                ],
+                "deleted": []
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "remove_duplicates",
+            {}
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": 1,
+              "state": {
+                "Downloads": [
+                  "first dance"
+                ],
+                "Wedding album": [],
+                "deleted": [
+                  "first dance from Wedding album"
+                ]
+              }
+            },
+            {
+              "status": "ok",
+              "value": 1,
+              "state": {
+                "Downloads": [],
+                "Wedding album": [
+                  "first dance"
+                ],
+                "deleted": [
+                  "first dance from Downloads"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "headline": "The first dance photo vanishes from the Wedding album and stays in Downloads, instead of the reverse.",
+      "matters": 4
+    },
+    {
+      "question": "Should removed copies be kept in the deleted list, or be erased for good to free space?",
+      "built": "Moves removed copies to the deleted list.",
+      "rival": "Erase removed copies permanently so they stop taking up storage.",
+      "rule": null,
+      "rival_src": "ALBUMS = [\"Downloads\", \"Wedding album\"]\n\nACTIONS = {\n    \"save\": {\"album\": ALBUMS, \"photo\": [\"first dance\", \"the cake\"]},\n    \"remove_duplicates\": {},\n}\n\n\ndef setup(db):\n    db.execute(\"create table photos(id integer primary key, album text, photo text, unique(album, photo))\")\n    db.execute(\"create table bin(photo text, album text)\")\n\n\ndef save(db, album, photo):\n    if db.execute(\"select 1 from photos where album=? and photo=?\", (album, photo)).fetchone():\n        raise ValueError(\"already there\")\n    db.execute(\"insert into photos(album, photo) values (?, ?)\", (album, photo))\n\n\ndef remove_duplicates(db):\n    extra = \"id not in (select min(id) from photos group by photo)\"\n    return db.execute(f\"delete from photos where {extra}\").rowcount\n\n\ndef observe(db):\n    view = {a: [p for p, in db.execute(\"select photo from photos where album=? order by photo\", (a,))] for a in ALBUMS}\n    view[\"deleted\"] = [f\"{p} from {a}\" for p, a in db.execute(\"select photo, album from bin order by photo, album\")]\n    return view\n",
+      "sequence": [
+        [
+          "save",
+          {
+            "album": "Downloads",
+            "photo": "first dance"
+          }
+        ],
+        [
+          "save",
+          {
+            "album": "Wedding album",
+            "photo": "first dance"
+          }
+        ],
+        [
+          "remove_duplicates",
+          {}
+        ]
+      ],
+      "bounds": {
+        "states": 17,
+        "depth": 3,
+        "exhaustive": true,
+        "walks": 0
+      },
+      "trace": [
+        {
+          "action": null,
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "Downloads": [],
+                "Wedding album": [],
+                "deleted": []
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "Downloads": [],
+                "Wedding album": [],
+                "deleted": []
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "save",
+            {
+              "album": "Downloads",
+              "photo": "first dance"
+            }
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "Downloads": [
+                  "first dance"
+                ],
+                "Wedding album": [],
+                "deleted": []
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "Downloads": [
+                  "first dance"
+                ],
+                "Wedding album": [],
+                "deleted": []
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "save",
+            {
+              "album": "Wedding album",
+              "photo": "first dance"
+            }
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "Downloads": [
+                  "first dance"
+                ],
+                "Wedding album": [
+                  "first dance"
+                ],
+                "deleted": []
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "Downloads": [
+                  "first dance"
+                ],
+                "Wedding album": [
+                  "first dance"
+                ],
+                "deleted": []
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "remove_duplicates",
+            {}
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": 1,
+              "state": {
+                "Downloads": [
+                  "first dance"
+                ],
+                "Wedding album": [],
+                "deleted": [
+                  "first dance from Wedding album"
+                ]
+              }
+            },
+            {
+              "status": "ok",
+              "value": 1,
+              "state": {
+                "Downloads": [
+                  "first dance"
+                ],
+                "Wedding album": [],
+                "deleted": []
+              }
+            }
+          ]
+        }
+      ],
+      "headline": "The extra first dance copy moves to the deleted list, rather than being permanently erased to free storage.",
+      "matters": 4
+    }
+  ],
+  "defects": [],
+  "discarded": [],
+  "existing_test_failures": [],
+  "seconds": 21.2
+}

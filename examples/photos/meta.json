@@ -1,0 +1,21 @@
+{
+  "title": "Duplicate photos",
+  "hook": "My coding agent decided which copy of my wedding photo to delete.",
+  "sub": "I asked for a button that removes duplicates. It works, and the tests passed. I never said which copy to keep.",
+  "labels": {
+    "save": "“{photo}” is saved to {album}",
+    "remove_duplicates": "I press “remove duplicates”"
+  },
+  "later": [
+    {
+      "file": "tidy.py",
+      "commit": "Speed up duplicate removal",
+      "by": "a coding agent, next week"
+    },
+    {
+      "file": "newest.py",
+      "commit": "Keep the most recent copy",
+      "by": "a coding agent, the week after"
+    }
+  ]
+}

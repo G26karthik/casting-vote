@@ -1,0 +1,84 @@
+"""One pass of the personal agent: look at new commits, keep remembered promises, ask about what is still undecided.
+
+Run it from a Sprite automation (or by hand): python -m yourcall.agent
+The repository holds yourcall.json: {"service": "app.py", "tests": "test_app.py", "rules": "RULES.md"}"""
+import json, os, sys
+
+from . import connectors, sandbox
+from .discover import discover
+from .web import DATA
+
+
+def remembered():
+    folder = DATA / "decisions"
+    return {p.name: p.read_text(encoding="utf-8") for p in sorted(folder.glob("test_*.py"))} if folder.is_dir() else {}
+
+
+def comment(sha, text):
+    print(text, flush=True)
+    if os.environ.get("YC_COMMENT") == "1":
+        connectors.github("POST", f"/commits/{sha}/comments", {"body": text})
+
+
+def review(commit, config):
+    sha = commit["sha"]
+    short, parent = sha[:7], commit["parents"][0]["sha"] if commit["parents"] else None
+    message = commit["commit"]["message"]
+    rules = connectors.file_at(config["rules"], sha)
+    if policy := connectors.box_policy():
+        rules += "\n\nFrom the owner's policy document in Box:\n" + policy
+    case = {"REQUEST.md": message, "RULES.md": rules, "app.py": connectors.file_at(config["service"], sha),
+            "before.py": connectors.file_at(config["service"], parent) if parent else "",
+            "test_app.py": connectors.file_at(config["tests"], sha)}
+    link = os.environ.get("YC_PUBLIC_URL", "")
+
+    promises = remembered()
+    broken = [name for name, test in promises.items()
+              if sandbox.call("tests", {"src": case["app.py"], "test": test})]
+    if broken:
+        lines = [promises[n].split("# You decided: ", 1)[-1].split("\n", 1)[0] for n in broken]
+        comment(sha, "**This change undoes a call you made.**\n\n" + "\n".join("- " + line for line in lines))
+
+    folder = DATA / "cases" / short
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, text in case.items():
+        (folder / name).write_text(text, encoding="utf-8")
+    result = discover(folder, log=lambda m: print("..", m, file=sys.stderr, flush=True), remembered=list(promises.values()))
+    (folder / "recorded.json").write_text(json.dumps(result), encoding="utf-8")
+    title = message.strip().splitlines()[0][:80]
+    meta = {"title": title, "hook": f"A change is waiting for your call: {title}", "sub": f"Commit {short}."}
+    (folder / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    for d in result["defects"]:
+        comment(sha, f"**This breaks a written rule:** {d['rule']}\n\n{d['headline']}")
+    if result["questions"]:
+        q = result["questions"][0]
+        comment(sha, f"**Your call:** {q['question']}\n\n{q['headline']}\n\n{link}?case={short}".rstrip())
+    elif not broken and not result["defects"]:
+        print(f"{short}: nothing to ask", flush=True)
+    return {"sha": sha, "questions": len(result["questions"]), "broken": broken}
+
+
+def check_once():
+    branch = os.environ.get("YC_BRANCH", "main")
+    config = json.loads(connectors.file_at("yourcall.json", branch) or
+                        '{"service": "app.py", "tests": "test_app.py", "rules": "RULES.md"}')
+    state = DATA / "agent.json"
+    last = json.loads(state.read_text())["last"] if state.exists() else None
+    commits = connectors.github("GET", f"/commits?sha={branch}&path={config['service']}&per_page=10")
+    fresh = []
+    for commit in commits:  # newest first
+        if commit["sha"] == last:
+            break
+        fresh.append(commit)
+    if last is None:
+        fresh = fresh[:1]  # first run: only the latest change, not the whole history
+    done = []
+    for commit in reversed(fresh):
+        done.append(review(commit, config))
+        state.write_text(json.dumps({"last": commit["sha"]}))  # per commit, so a crash resumes here
+    return done
+
+
+if __name__ == "__main__":
+    DATA.mkdir(exist_ok=True)
+    print(json.dumps(check_once()))

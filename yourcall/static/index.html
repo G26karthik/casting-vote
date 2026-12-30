@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your Call: the decision your coding agent made for you</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--paper:#f3ede0;--card:#fffdf7;--ink:#1b1612;--soft:#6d6259;--line:#d8ccb8;--a:#b4461f;--b:#13665c;--hot:#d92d20;--good:#1d7a3e;
+--serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;--sans:system-ui,"Segoe UI",sans-serif;--mono:ui-monospace,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper) radial-gradient(#0000000a 1px,transparent 1px) 0 0/7px 7px;color:var(--ink);font:16px/1.5 var(--sans)}
+main{max-width:1040px;margin:0 auto;padding:20px 16px 80px}
+header{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--soft)}
+header b{font:700 15px var(--serif);letter-spacing:.18em;color:var(--ink)}
+h1{font:700 clamp(30px,4.6vw,46px)/1.06 var(--serif);margin:22px 0 8px;max-width:24ch;letter-spacing:-.01em}
+h2{font:700 24px/1.2 var(--serif);margin:0 0 6px}
+p.sub{font-size:18px;max-width:60ch;color:#453c35;margin:0 0 22px}
+button,select{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--card);border:2px solid var(--ink);border-radius:999px;padding:9px 18px;box-shadow:3px 3px 0 var(--ink)}
+button:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 var(--ink)}
+button:active{transform:translate(3px,3px);box-shadow:0 0 0 var(--ink)}
+button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #2f6fed;outline-offset:3px}
+button:disabled{opacity:.45;cursor:default;transform:none}
+button.big{font:700 20px var(--serif);padding:15px 30px;background:var(--ink);color:var(--paper);box-shadow:4px 4px 0 var(--a)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.story{color:var(--soft);margin:0 0 12px}
+.worlds{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:14px 0}
+.world{background:var(--card);border:2px solid var(--ink);border-radius:16px;padding:14px 16px 18px;box-shadow:6px 6px 0 var(--c)}
+.world h3{margin:0;font:700 19px var(--serif);color:var(--c)}
+.world .does{margin:0 0 6px;font-size:14px;color:var(--soft);min-height:2.9em}
+.zone{border-top:1px dashed var(--line);padding:8px 0 2px}
+.zone>span{display:block;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--soft);margin-bottom:6px}
+.items{display:flex;gap:8px;flex-wrap:wrap;min-height:46px;align-items:center}
+.tag{display:flex;gap:8px;align-items:center;border:1.5px solid var(--ink);border-radius:10px;padding:6px 11px;background:var(--paper);font-weight:600}
+.tag svg{width:17px;height:22px;flex:none}.chair{width:30px;height:38px;flex:none}
+.tag.diff{background:#ffe3d8;border-color:var(--hot);box-shadow:0 0 0 3px #d92d2040}
+.chair{color:var(--ink)}.diffnum .chair{color:var(--hot)}
+.none{color:#a99d90;font-style:italic}
+.banner{border:2px solid var(--ink);border-radius:14px;padding:13px 18px;margin:12px 0;font:700 20px/1.35 var(--serif);min-height:56px;background:var(--card)}
+.banner.split{background:var(--hot);color:#fff}
+.banner.same{background:#e3f2e6;color:#10471f}
+.banner.idle{border-style:dashed;color:var(--soft);font-weight:400}
+.panel{background:var(--card);border:2px solid var(--ink);border-radius:16px;padding:18px;margin:22px 0}
+.chips button{padding:5px 15px;box-shadow:none}
+.pass{color:var(--good);font-weight:700}.fail{color:var(--hot);font-weight:700}
+.commit{display:grid;grid-template-columns:1fr auto;gap:6px 14px;border-top:1px dashed var(--line);padding:11px 0}
+.commit code{font:600 14px var(--mono)}
+pre{background:#1b1612;color:#f3ede0;border-radius:10px;padding:13px;overflow:auto;font:12.5px/1.55 var(--mono);max-height:360px}
+details{margin:8px 0}summary{cursor:pointer;font-weight:600}
+select{border:1.5px solid var(--ink);border-radius:8px;background:var(--card);padding:5px 8px}
+.move{border:1.5px solid var(--line);border-radius:12px;padding:8px 10px}
+footer{font-size:13px;color:var(--soft);margin-top:30px}
+@media(max-width:700px){.worlds{gap:9px}.world{padding:10px 8px 12px}.world h3{font-size:15px}.world .does{font-size:12px;min-height:5.4em}.tag{padding:4px 7px;gap:5px}.tag svg{width:12px;height:16px}.chair{width:22px;height:28px}.zone>span{letter-spacing:.08em}}
+@media(prefers-reduced-motion:reduce){button:hover,button:active{transform:none}}
+</style>
+</head>
+<body>
+<main>
+  <header><b>YOUR CALL</b><span id="mode">The two versions were found earlier by the agent. Every move you make runs both, live.</span></header>
+  <nav class="row chips" id="examples" aria-label="Examples" style="margin-top:18px"></nav>
+  <h1 id="hook">Waking up…</h1>
+  <p class="sub" id="sub"></p>
+  <nav class="row chips" id="calls" aria-label="Decisions waiting for you"></nav>
+  <h2 id="question" style="margin-top:14px"></h2>
+  <p class="story" id="story"></p>
+  <div class="row" id="controls"></div>
+  <div class="banner idle" id="banner" role="status" aria-live="polite">Both versions passed the same tests.</div>
+  <div class="worlds" id="worlds"></div>
+
+  <section class="panel" id="call" hidden>
+    <h2>Your call</h2>
+    <p>Which did you mean? Your answer becomes a test.</p>
+    <div class="row" id="choices"></div>
+    <div id="verdict" aria-live="polite"></div>
+  </section>
+
+  <section class="panel">
+    <details id="play"><summary>Try to break it: make your own moves in both worlds</summary>
+      <div class="row" id="moves" style="margin-top:10px"></div></details>
+    <details><summary>How do I know this is real?</summary><div id="proof"></div></details>
+  </section>
+  <footer>The model only proposes a second version. Plain code has to find moves where the two behave differently, or you never hear about it.</footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let cases, c, q, qi = 0, moves = [], seen = 1;
+
+if (location.hash.startsWith("#owner=")) { sessionStorage.owner = location.hash.slice(7); history.replaceState(null, "", location.pathname + location.search); }
+const auth = () => sessionStorage.owner ? {"x-owner-token": sessionStorage.owner} : {};
+
+async function api(path, body, wait = () => say("idle", "Waking the two computers…")) {
+  const slow = setTimeout(wait, 900);
+  try {
+    const r = await fetch(path, body ? {method:"POST", headers:{"content-type":"application/json", ...auth()}, body:JSON.stringify(body)} : {headers:auth()});
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || r.status);
+    return data;
+  } finally { clearTimeout(slow); }
+}
+const say = (kind, text) => { $("banner").className = "banner " + kind; $("banner").textContent = text; };
+const oops = e => say("idle", "That did not work: " + e.message + ". Press the button again.");
+
+const label = ([action, params]) => (c.meta.labels?.[action] || action + " " + JSON.stringify(params))
+  .replace(/\{(\w+)\}/g, (_, k) => params[k]);
+
+const person = '<svg viewBox="0 0 16 22" aria-hidden="true"><circle cx="8" cy="5" r="4.4" fill="currentColor"/><path d="M0 22c0-7 3.5-10.5 8-10.5S16 15 16 22Z" fill="currentColor"/></svg>';
+const chair = '<svg class="chair" viewBox="0 0 16 22" aria-hidden="true"><path fill="currentColor" d="M2 0h3v11h9v3h-1v8h-2v-8H5v8H2Z"/></svg>';
+
+function item(text, diff) {
+  const party = /^(.*) \(party of (\d+)\)$/.exec(text);
+  const body = party ? esc(party[1]) + '<span class="row" style="gap:2px" role="img" aria-label="party of ' + party[2] + '">' + person.repeat(Math.min(+party[2], 8)) + "</span>" : esc(text);
+  return '<span class="tag' + (diff ? " diff" : "") + '" data-k="' + esc(text) + '">' + body + "</span>";
+}
+function zone(key, value, other) {
+  const diff = JSON.stringify(value) !== JSON.stringify(other);
+  let html;
+  if (Number.isInteger(value) && value >= 0 && value <= 12)
+    html = '<span class="row' + (diff ? " diffnum" : "") + '" style="gap:6px" role="img" aria-label="' + value + '">' + (value ? chair.repeat(value) : '<span class="none">none</span>') + "</span>";
+  else if (Array.isArray(value) || (value && typeof value === "object")) {
+    const list = x => Array.isArray(x) ? x.map(v => typeof v === "string" ? v : JSON.stringify(v))
+      : Object.entries(x || {}).map(([k, v]) => k + ": " + (typeof v === "string" ? v : JSON.stringify(v)));
+    const theirs = list(other);
+    html = list(value).map(v => item(v, !theirs.includes(v))).join("") || '<span class="none">empty</span>';
+  } else html = item(String(value), diff);
+  return '<div class="zone"><span>' + esc(key) + '</span><div class="items">' + html + "</div></div>";
+}
+function draw(pair) {
+  const old = {};
+  document.querySelectorAll("[data-w]").forEach(w => w.querySelectorAll("[data-k]").forEach(e => old[w.dataset.w + e.dataset.k] = e.getBoundingClientRect()));
+  const names = [["What your agent built", q.built, "--a"], [q.rule ? "What your rule says" : "What you might have meant", q.rival, "--b"]];
+  $("worlds").innerHTML = pair.map((w, i) => '<article class="world" data-w="' + i + '" style="--c:var(' + names[i][2] + ')"><h3>' + names[i][0] +
+    '</h3><p class="does">' + esc(names[i][1]) + "</p>" + Object.keys(w.state).map(k => zone(k, w.state[k], pair[1 - i].state[k])).join("") +
+    (w.status === "rejected" ? '<p class="fail">That last move was refused.</p>' : "") + "</article>").join("");
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  document.querySelectorAll("[data-w]").forEach(w => w.querySelectorAll("[data-k]").forEach(e => {
+    const was = old[w.dataset.w + e.dataset.k], now = e.getBoundingClientRect();
+    if (was && (was.x !== now.x || was.y !== now.y))
+      e.animate([{transform:"translate(" + (was.x - now.x) + "px," + (was.y - now.y) + "px)"}, {transform:"none"}], {duration:650, easing:"cubic-bezier(.3,1.3,.5,1)"});
+  }));
+}
+
+/* show: how many of the moves have happened */
+async function show(show) {
+  const ticket = ++seen;
+  const {trace} = await api("/api/run", {case:c.id, q:qi, moves:moves.slice(0, show)});
+  if (ticket !== seen) return;
+  $("verdict").innerHTML = "";
+  const last = trace[trace.length - 1].worlds;
+  draw(last);
+  const split = JSON.stringify(last[0]) !== JSON.stringify(last[1]);
+  const fired = show === moves.length;
+  if (!fired) say("idle", "Both versions passed the same tests. So far they look identical.");
+  else if (split) say("split", sameMoves() ? q.headline : "Here the two versions part ways. The differences are outlined.");
+  else say("same", "Here they agree. Both versions do exactly the same thing with these moves.");
+  $("call").hidden = !(fired && split);
+  $("story").textContent = moves.slice(0, fired ? moves.length : show).map(label).join(" · ") || "A fresh start.";
+}
+const sameMoves = () => JSON.stringify(moves) === JSON.stringify(q.sequence);
+
+function controls() {
+  const trigger = moves[moves.length - 1];
+  if (!trigger) return $("controls").innerHTML = "";
+  const [action, params] = trigger;
+  const chips = Object.keys(params).map(k => '<span class="row chips"><span class="story" style="margin:0">' + esc(k) + ":</span>" +
+    c.actions[action][k].map((v, i) => '<button data-p="' + esc(k) + '" data-i="' + i + '" aria-pressed="' + (v === params[k]) + '">' + esc(v) + "</button>").join("") + "</span>").join("");
+  $("controls").innerHTML = '<button class="big" id="fire">▶ ' + esc(label(trigger)) + "</button>" + chips;
+  $("fire").onclick = () => show(moves.length).catch(oops);
+  $("controls").querySelectorAll("[data-p]").forEach(b => b.onclick = () => {
+    moves[moves.length - 1] = [action, {...params, [b.dataset.p]: c.actions[action][b.dataset.p][+b.dataset.i]}];
+    $("verdict").innerHTML = ""; controls(); show(moves.length).catch(oops);
+  });
+}
+
+function pick(i) {
+  qi = i; q = c.questions[i]; moves = structuredClone(q.sequence);
+  $("question").textContent = q.rule ? "You already wrote this down, so there is nothing to ask. Your code breaks it: “" + q.rule + "”" : q.question;
+  $("calls").innerHTML = c.questions.length > 1 ? c.questions.map((x, n) => '<button aria-pressed="' + (n === i) + '" data-n="' + n + '">' + (x.rule ? "If it is written down" : "Decision " + (n + 1)) + "</button>").join("") : "";
+  $("call").querySelector("h2").textContent = q.rule ? "Already decided" : "Your call";
+  $("call").querySelector("p").textContent = q.rule ? "Turn your written rule into a test, so no later change breaks it quietly." : "Which did you mean? Your answer becomes a test.";
+  $("calls").querySelectorAll("button").forEach(b => b.onclick = () => pick(+b.dataset.n));
+  $("verdict").innerHTML = "";
+  $("choices").innerHTML = q.rule ? '<button data-c="rival">Protect my rule</button>'
+    : '<button data-c="built">Keep it: ' + esc(q.built) + '</button><button data-c="rival">I meant: ' + esc(q.rival) + '</button><button data-c="neither">Neither, or does not matter</button>';
+  $("choices").querySelectorAll("button").forEach(b => b.onclick = () => choose(b.dataset.c).catch(e => $("verdict").textContent = e.message));
+  $("proof").innerHTML = "<p><b>The request:</b> " + esc(c.request) + "</p><p><b>Written rules:</b></p><pre>" + esc(c.rules) +
+    "</pre><p><b>The only difference between the two versions:</b></p><pre>" + esc(q.diff) + "</pre><p>Shortest difference found: " + q.sequence.length +
+    " moves, after checking " + q.bounds.states + " distinct states. Discovery took " + c.seconds + " s.</p>" +
+    (c.discarded.length ? "<p><b>Considered and not asked:</b></p><ul>" + c.discarded.map(d => "<li>" + esc(d.question) + " <i>(" + esc(d.why) + ")</i></li>").join("") + "</ul>" : "");
+  controls(); show(moves.length - 1).catch(oops);
+}
+
+async function choose(choice) {
+  if (choice === "neither") return $("verdict").innerHTML = "<p>Left alone. Nothing is remembered and nothing changes.</p>";
+  const asked = q, shown = JSON.stringify(moves);
+  const d = await api("/api/decide", {case:c.id, q:qi, choice, moves}, () => $("verdict").textContent = "Writing the test and running it in both worlds…");
+  if (q !== asked || JSON.stringify(moves) !== shown) return;  // the visitor has moved on
+  const mark = f => f.length ? '<span class="fail">✗ fails</span>' : '<span class="pass">✓ passes</span>';
+  $("verdict").innerHTML = "<p>New test on what your agent built: " + mark(d.results.built) + ". On the other version: " + mark(d.results.rival) +
+    ". Your old tests on your choice: " + mark(d.original_failures) + ".</p>" +
+    (choice === "rival" ? "<p><b>" + (q.rule ? "Your shipped code breaks your rule." : "Your shipped code does not do what you meant.") + "</b> The one change that fixes it:</p><pre>" + esc(q.diff) + "</pre>" : "") +
+    "<details><summary>Read the test</summary><pre>" + esc(d.test) + "</pre></details>" +
+    (d.later.length ? "<h2 style='margin-top:18px'>Now let other agents change the code</h2>" + d.later.map((x, i) =>
+      '<div class="commit"><div><code>' + esc(x.commit) + "</code><br><span class=story>" + esc(x.by) + '</span></div><button data-l="' + i + '">Check it</button><div style="grid-column:1/-1" id="l' + i + '"></div></div>').join("") : "");
+  $("verdict").querySelectorAll("[data-l]").forEach(b => b.onclick = () => {
+    const x = d.later[+b.dataset.l];
+    $("l" + b.dataset.l).innerHTML = (x.failures.length
+      ? '<div class="banner split">Stopped. This change undoes your call.</div>'
+      : '<div class="banner same">Your call still holds, so you are not interrupted.</div>') + "<details><summary>The change</summary><pre>" + esc(x.diff) + "</pre></details>";
+  });
+}
+
+function playground() {
+  $("moves").innerHTML = Object.entries(c.actions).map(([a, params]) => '<span class="move row" data-a="' + esc(a) + '">' +
+    Object.entries(params).map(([k, vs]) => "<label>" + esc(k) + ' <select data-p="' + esc(k) + '">' + vs.map((v, i) => "<option value=" + i + ">" + esc(v) + "</option>").join("") + "</select></label>").join("") +
+    "<button>" + esc(a) + "</button></span>").join("") + '<button id="reset">Start over</button>';
+  $("moves").querySelectorAll("[data-a] button").forEach(b => b.onclick = () => {
+    const box = b.parentElement, a = box.dataset.a;
+    const params = Object.fromEntries([...box.querySelectorAll("select")].map(s => [s.dataset.p, c.actions[a][s.dataset.p][+s.value]]));
+    if (moves.length >= 40) return say("idle", "That is enough moves. Start over.");
+    moves.push([a, params]); controls(); show(moves.length).catch(oops);
+  });
+  $("reset").onclick = () => { moves = []; controls(); show(0).catch(oops); };
+}
+
+function open(id) {
+  c = cases.find(x => x.id === id) || cases[0];
+  $("examples").innerHTML = cases.length > 1 ? cases.map(x => '<button data-e="' + esc(x.id) + '" aria-pressed="' + (x === c) + '">' + esc(x.meta.title) + "</button>").join("") : "";
+  $("examples").querySelectorAll("button").forEach(b => b.onclick = () => { history.replaceState(null, "", "?case=" + b.dataset.e); open(b.dataset.e); });
+  $("hook").textContent = c.meta.hook; $("sub").textContent = c.meta.sub;
+  if (!c.questions.length) { $("question").textContent = "Nothing to ask you about this one."; $("worlds").innerHTML = $("controls").innerHTML = $("calls").innerHTML = $("story").textContent = ""; $("call").hidden = true; return say("same", "No difference worth your attention was found."); }
+  playground(); pick(0);
+}
+
+api("/api/cases").then(all => {
+  cases = all.sort((a, b) => (a.id === "dinner" ? -1 : b.id === "dinner" ? 1 : 0));
+  open(new URLSearchParams(location.search).get("case"));
+}).catch(oops);
+</script>
+</body>
+</html>

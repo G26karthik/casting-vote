@@ -1,0 +1,451 @@
+{
+  "questions": [
+    {
+      "question": "If the first party in line needs more seats than are free, should a smaller party behind them get the offer, or should the seats be held for the first party?",
+      "built": "Skips the larger party and offers seats to smaller ones behind.",
+      "rival": "Nobody jumps the queue; seats stay free until the first party fits.",
+      "rule": null,
+      "rival_src": "ACTIONS = {\n    \"join\": {\"name\": [\"Ana\", \"Ben\", \"Cy\"], \"size\": [1, 2]},\n    \"cancel\": {\"seats\": [1, 2]},\n}\n\n\ndef setup(db):\n    db.execute(\"create table waitlist(id integer primary key, name text unique, size int)\")\n    db.execute(\"create table seats(free int)\")\n    db.execute(\"insert into seats values (0)\")\n    db.execute(\"create table offers(name text, size int)\")\n\n\ndef join(db, name, size):\n    if db.execute(\"select 1 from waitlist where name=?\", (name,)).fetchone():\n        raise ValueError(\"already waiting\")\n    db.execute(\"insert into waitlist(name, size) values (?, ?)\", (name, size))\n\n\ndef cancel(db, seats):\n    db.execute(\"update seats set free = free + ?\", (seats,))\n    free = db.execute(\"select free from seats\").fetchone()[0]\n    for row, name, size in db.execute(\"select id, name, size from waitlist order by id\").fetchall():\n        if size <= free:\n            db.execute(\"insert into offers values (?, ?)\", (name, size))\n            db.execute(\"delete from waitlist where id=?\", (row,))\n            free -= size\n        else:\n            break\n    db.execute(\"update seats set free = ?\", (free,))\n\n\ndef observe(db):\n    return {\n        \"free seats\": db.execute(\"select free from seats\").fetchone()[0],\n        \"offered a table\": [f\"{n} (party of {s})\" for n, s in db.execute(\"select name, size from offers\")],\n        \"waiting\": [f\"{n} (party of {s})\" for n, s in db.execute(\"select name, size from waitlist order by id\")],\n    }\n",
+      "sequence": [
+        [
+          "join",
+          {
+            "name": "Ana",
+            "size": 2
+          }
+        ],
+        [
+          "join",
+          {
+            "name": "Ben",
+            "size": 1
+          }
+        ],
+        [
+          "cancel",
+          {
+            "seats": 1
+          }
+        ]
+      ],
+      "bounds": {
+        "states": 56,
+        "depth": 3,
+        "exhaustive": true,
+        "walks": 0
+      },
+      "trace": [
+        {
+          "action": null,
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "free seats": 0,
+                "offered a table": [],
+                "waiting": []
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "free seats": 0,
+                "offered a table": [],
+                "waiting": []
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "join",
+            {
+              "name": "Ana",
+              "size": 2
+            }
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "free seats": 0,
+                "offered a table": [],
+                "waiting": [
+                  "Ana (party of 2)"
+                ]
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "free seats": 0,
+                "offered a table": [],
+                "waiting": [
+                  "Ana (party of 2)"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "join",
+            {
+              "name": "Ben",
+              "size": 1
+            }
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "free seats": 0,
+                "offered a table": [],
+                "waiting": [
+                  "Ana (party of 2)",
+                  "Ben (party of 1)"
+                ]
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "free seats": 0,
+                "offered a table": [],
+                "waiting": [
+                  "Ana (party of 2)",
+                  "Ben (party of 1)"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "cancel",
+            {
+              "seats": 1
+            }
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "free seats": 0,
+                "offered a table": [
+                  "Ben (party of 1)"
+                ],
+                "waiting": [
+                  "Ana (party of 2)"
+                ]
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "free seats": 1,
+                "offered a table": [],
+                "waiting": [
+                  "Ana (party of 2)",
+                  "Ben (party of 1)"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "headline": "Ben gets the single freed seat ahead of Ana's party of two; otherwise it stays empty.",
+      "matters": 4
+    },
+    {
+      "question": "Can someone who already has a table offer join the waitlist again and possibly get a second offer?",
+      "built": "Allows rejoining, so one person can collect several offers.",
+      "rival": "Refuses a new waitlist entry while that person holds an offer.",
+      "rule": null,
+      "rival_src": "ACTIONS = {\n    \"join\": {\"name\": [\"Ana\", \"Ben\", \"Cy\"], \"size\": [1, 2]},\n    \"cancel\": {\"seats\": [1, 2]},\n}\n\n\ndef setup(db):\n    db.execute(\"create table waitlist(id integer primary key, name text unique, size int)\")\n    db.execute(\"create table seats(free int)\")\n    db.execute(\"insert into seats values (0)\")\n    db.execute(\"create table offers(name text, size int)\")\n\n\ndef join(db, name, size):\n    if db.execute(\"select 1 from waitlist where name=? union all select 1 from offers where name=?\", (name, name)).fetchone():\n        raise ValueError(\"already waiting\")\n    db.execute(\"insert into waitlist(name, size) values (?, ?)\", (name, size))\n\n\ndef cancel(db, seats):\n    db.execute(\"update seats set free = free + ?\", (seats,))\n    free = db.execute(\"select free from seats\").fetchone()[0]\n    for row, name, size in db.execute(\"select id, name, size from waitlist order by id\").fetchall():\n        if size <= free:\n            db.execute(\"insert into offers values (?, ?)\", (name, size))\n            db.execute(\"delete from waitlist where id=?\", (row,))\n            free -= size\n    db.execute(\"update seats set free = ?\", (free,))\n\n\ndef observe(db):\n    return {\n        \"free seats\": db.execute(\"select free from seats\").fetchone()[0],\n        \"offered a table\": [f\"{n} (party of {s})\" for n, s in db.execute(\"select name, size from offers\")],\n        \"waiting\": [f\"{n} (party of {s})\" for n, s in db.execute(\"select name, size from waitlist order by id\")],\n    }\n",
+      "sequence": [
+        [
+          "join",
+          {
+            "name": "Ana",
+            "size": 1
+          }
+        ],
+        [
+          "cancel",
+          {
+            "seats": 1
+          }
+        ],
+        [
+          "join",
+          {
+            "name": "Ana",
+            "size": 1
+          }
+        ]
+      ],
+      "bounds": {
+        "states": 56,
+        "depth": 3,
+        "exhaustive": true,
+        "walks": 0
+      },
+      "trace": [
+        {
+          "action": null,
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "free seats": 0,
+                "offered a table": [],
+                "waiting": []
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "free seats": 0,
+                "offered a table": [],
+                "waiting": []
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "join",
+            {
+              "name": "Ana",
+              "size": 1
+            }
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "free seats": 0,
+                "offered a table": [],
+                "waiting": [
+                  "Ana (party of 1)"
+                ]
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "free seats": 0,
+                "offered a table": [],
+                "waiting": [
+                  "Ana (party of 1)"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "cancel",
+            {
+              "seats": 1
+            }
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "free seats": 0,
+                "offered a table": [
+                  "Ana (party of 1)"
+                ],
+                "waiting": []
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "free seats": 0,
+                "offered a table": [
+                  "Ana (party of 1)"
+                ],
+                "waiting": []
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "join",
+            {
+              "name": "Ana",
+              "size": 1
+            }
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "free seats": 0,
+                "offered a table": [
+                  "Ana (party of 1)"
+                ],
+                "waiting": [
+                  "Ana (party of 1)"
+                ]
+              }
+            },
+            {
+              "status": "rejected",
+              "value": null,
+              "state": {
+                "free seats": 0,
+                "offered a table": [
+                  "Ana (party of 1)"
+                ],
+                "waiting": []
+              }
+            }
+          ]
+        }
+      ],
+      "headline": "Ana, already offered a table, rejoins the waitlist and could collect another; otherwise that entry is refused.",
+      "matters": 3
+    },
+    {
+      "question": "If seats are left over from an earlier cancellation, should someone newly joining the waitlist be offered them right away?",
+      "built": "Newcomers wait until another cancellation, even if seats are free.",
+      "rival": "Offer leftover seats immediately when a fitting party joins.",
+      "rule": null,
+      "rival_src": "ACTIONS = {\n    \"join\": {\"name\": [\"Ana\", \"Ben\", \"Cy\"], \"size\": [1, 2]},\n    \"cancel\": {\"seats\": [1, 2]},\n}\n\n\ndef setup(db):\n    db.execute(\"create table waitlist(id integer primary key, name text unique, size int)\")\n    db.execute(\"create table seats(free int)\")\n    db.execute(\"insert into seats values (0)\")\n    db.execute(\"create table offers(name text, size int)\")\n\n\ndef join(db, name, size):\n    if db.execute(\"select 1 from waitlist where name=?\", (name,)).fetchone():\n        raise ValueError(\"already waiting\")\n    db.execute(\"insert into waitlist(name, size) values (?, ?)\", (name, size))\n    cancel(db, 0)\n\n\ndef cancel(db, seats):\n    db.execute(\"update seats set free = free + ?\", (seats,))\n    free = db.execute(\"select free from seats\").fetchone()[0]\n    for row, name, size in db.execute(\"select id, name, size from waitlist order by id\").fetchall():\n        if size <= free:\n            db.execute(\"insert into offers values (?, ?)\", (name, size))\n            db.execute(\"delete from waitlist where id=?\", (row,))\n            free -= size\n    db.execute(\"update seats set free = ?\", (free,))\n\n\ndef observe(db):\n    return {\n        \"free seats\": db.execute(\"select free from seats\").fetchone()[0],\n        \"offered a table\": [f\"{n} (party of {s})\" for n, s in db.execute(\"select name, size from offers\")],\n        \"waiting\": [f\"{n} (party of {s})\" for n, s in db.execute(\"select name, size from waitlist order by id\")],\n    }\n",
+      "sequence": [
+        [
+          "cancel",
+          {
+            "seats": 1
+          }
+        ],
+        [
+          "join",
+          {
+            "name": "Ana",
+            "size": 1
+          }
+        ]
+      ],
+      "bounds": {
+        "states": 9,
+        "depth": 2,
+        "exhaustive": true,
+        "walks": 0
+      },
+      "trace": [
+        {
+          "action": null,
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "free seats": 0,
+                "offered a table": [],
+                "waiting": []
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "free seats": 0,
+                "offered a table": [],
+                "waiting": []
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "cancel",
+            {
+              "seats": 1
+            }
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "free seats": 1,
+                "offered a table": [],
+                "waiting": []
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "free seats": 1,
+                "offered a table": [],
+                "waiting": []
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "join",
+            {
+              "name": "Ana",
+              "size": 1
+            }
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "free seats": 1,
+                "offered a table": [],
+                "waiting": [
+                  "Ana (party of 1)"
+                ]
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "free seats": 0,
+                "offered a table": [
+                  "Ana (party of 1)"
+                ],
+                "waiting": []
+              }
+            }
+          ]
+        }
+      ],
+      "headline": "Ana waits despite a free seat until another cancellation; otherwise Ana is offered it upon joining.",
+      "matters": 3
+    }
+  ],
+  "defects": [],
+  "discarded": [],
+  "existing_test_failures": [],
+  "seconds": 32.0
+}
