@@ -16,6 +16,18 @@
    "file": "fairer.py",
    "commit": "Be fairer to big groups",
    "by": "staged example: an agent, the week after"
+  },
+  {
+   "file": "cleanup.py",
+   "commit": "Clear older waitlist rows after each offer",
+   "by": "staged example: an agent, a month later"
   }
- ]
+ ],
+ "ask": {
+  "0": {
+   "question": "One seat opens. Does Ben get it, or do we hold it for Ana?",
+   "built": "Give Ben the seat",
+   "rival": "Hold it for Ana’s party"
+  }
+ }
 }

@@ -29,7 +29,8 @@
     "states": 17,
     "depth": 2,
     "exhaustive": true,
-    "walks": 0
+    "walks": 0,
+    "shortest": true
    },
    "trace": [
     {
@@ -153,5 +154,46 @@
  "discarded": [],
  "harness": "\n\n# ---- harness written by Casting Vote: how it drives and watches this module ----\nACTIONS = {\n    \"act_add_part\": {\n        \"sku\": [\"BRK-01\", \"CHN-02\"],\n        \"name\": [\"brake pad\", \"chain\"],\n        \"on_hand\": [2, 6],\n        \"reorder_level\": [2, 6],\n    },\n    \"act_allocate\": {\n        \"job\": [\"job1\", \"job2\"],\n        \"sku\": [\"BRK-01\", \"CHN-02\"],\n        \"qty\": [0, 2, 6],\n    },\n    \"act_complete_job\": {\n        \"job\": [\"job1\", \"job2\"],\n    },\n}\n\n\ndef act_add_part(db, sku, name, on_hand, reorder_level):\n    try:\n        add_part(db, sku, name, on_hand, reorder_level)\n    except sqlite3.IntegrityError as error:\n        raise ValueError(str(error)) from error\n\n\ndef act_allocate(db, job, sku, qty):\n    try:\n        allocate(db, job, sku, qty)\n    except KeyError as error:\n        raise ValueError(\"unknown part\") from error\n\n\ndef act_complete_job(db, job):\n    complete_job(db, job)\n\n\ndef observe(db):\n    parts = db.execute(\"SELECT sku, name, on_hand, reorder_level FROM parts ORDER BY sku\").fetchall()\n    held = db.execute(\"SELECT job, sku, qty FROM allocations ORDER BY job, sku, qty\").fetchall()\n    return {\n        \"parts on the shelf\": [\n            f\"{sku} {name}: {on_hand} (reorder level {level})\" for sku, name, on_hand, level in parts\n        ],\n        \"free to allocate\": [f\"{sku}: {free_stock(db, sku)}\" for sku, _, _, _ in parts],\n        \"held for jobs\": [f\"{job}: {qty} of {sku}\" for job, sku, qty in held],\n        \"needs reordering\": [f\"{sku} {name}\" for sku, name in reorder_list(db)],\n    }\n",
  "existing_test_failures": [],
- "seconds": 32.9
+ "seconds": 32.9,
+ "actions": {
+  "act_add_part": {
+   "sku": [
+    "BRK-01",
+    "CHN-02"
+   ],
+   "name": [
+    "brake pad",
+    "chain"
+   ],
+   "on_hand": [
+    2,
+    6
+   ],
+   "reorder_level": [
+    2,
+    6
+   ]
+  },
+  "act_allocate": {
+   "job": [
+    "job1",
+    "job2"
+   ],
+   "sku": [
+    "BRK-01",
+    "CHN-02"
+   ],
+   "qty": [
+    0,
+    2,
+    6
+   ]
+  },
+  "act_complete_job": {
+   "job": [
+    "job1",
+    "job2"
+   ]
+  }
+ }
 }

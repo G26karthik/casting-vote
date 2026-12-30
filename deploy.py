@@ -93,7 +93,7 @@ def main():
     run("grants", "create", "cv-universes", "--service", "http", "--source-label", "yc-controller",
         "--target-label", "cv-universe", check=False)
     install(CONTROLLER, package, run)
-    env = {"CV_DATA": f"{HOME}/data", "CV_OWNER_TOKEN": tokens["owner"], "CV_UNIVERSE_TOKEN": tokens["universe"],
+    env = {"CV_DATA": f"{HOME}/data", "CV_REQUIRE_SPRITES": "1", "CV_OWNER_TOKEN": tokens["owner"], "CV_UNIVERSE_TOKEN": tokens["universe"],
            "CV_UNIVERSE_A": f"http://http--{A}--default.sprite.internal",
            "CV_UNIVERSE_B": f"http://http--{B}--default.sprite.internal",
            "CV_LLM": config["llm_provider"], "CV_BASE_URL": config["llm_url"], "CV_MODEL": config["llm_model"],

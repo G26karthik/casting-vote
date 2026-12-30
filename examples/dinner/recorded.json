@@ -32,7 +32,8 @@
         "states": 56,
         "depth": 3,
         "exhaustive": true,
-        "walks": 0
+        "walks": 0,
+        "shortest": true
       },
       "trace": [
         {
@@ -197,7 +198,8 @@
         "states": 56,
         "depth": 3,
         "exhaustive": true,
-        "walks": 0
+        "walks": 0,
+        "shortest": true
       },
       "trace": [
         {
@@ -352,7 +354,8 @@
         "states": 9,
         "depth": 2,
         "exhaustive": true,
-        "walks": 0
+        "walks": 0,
+        "shortest": true
       },
       "trace": [
         {
@@ -447,5 +450,24 @@
   "defects": [],
   "discarded": [],
   "existing_test_failures": [],
-  "seconds": 32.0
+  "seconds": 32.0,
+  "actions": {
+    "join": {
+      "name": [
+        "Ana",
+        "Ben",
+        "Cy"
+      ],
+      "size": [
+        1,
+        2
+      ]
+    },
+    "cancel": {
+      "seats": [
+        1,
+        2
+      ]
+    }
+  }
 }

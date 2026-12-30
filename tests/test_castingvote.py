@@ -107,8 +107,8 @@ class Regressions(unittest.TestCase):
         q = next(i for i, x in enumerate(cases) if "deleted list" in x["question"])
         out = web.decide({"case": "photos", "q": q, "choice": "built"}, owner=True)
         self.assertFalse(out["saved"], "samples are never remembered")
-        undone = [f for f in engine.run_tests(engine.load(newest), out["test"]) if "_order" not in f.split(":")[0]]
-        self.assertEqual(undone, [], "keeping the newest copy still keeps a deleted list")
+        outcome = engine.verdict(engine.run_tests(engine.load(newest), out["test"]))
+        self.assertEqual(outcome, "changed", "a different copy in the deleted list is worth a look, not a reversal")
         self.assertEqual(engine.run_tests(engine.load(app), out["test"]), [])
 
 
@@ -147,11 +147,13 @@ class Timeline(unittest.TestCase):
             self.assertEqual(web.timeline(owner=False)["entries"][-1]["kind"], "stopped")
 
     def test_a_checked_commit_is_commented_on_and_logged(self):
-        found = {"questions": [], "defects": [{"rule": "No jumping.", "headline": "Ben goes first."}]}
+        defect = {"rule": "No jumping.", "headline": "Ben goes first."}
+        found = {"questions": [], "defects": [defect], "harness": ""}
         commit = {"sha": "abc1234def", "parents": [], "commit": {"message": "Fill more seats"}}
         with mock.patch.object(connectors, "file_at", return_value=""), \
                 mock.patch.object(connectors, "box_policy", return_value=""), \
                 mock.patch.object(agent, "discover", return_value=found), \
+                mock.patch.object(agent, "confirmed", return_value=True), \
                 mock.patch.dict(os.environ, {"CV_COMMENT": ""}):
             agent.review(commit, {"service": "app.py", "tests": "t.py", "rules": "R.md"})
         entry = web.timeline(owner=True)["entries"][-1]

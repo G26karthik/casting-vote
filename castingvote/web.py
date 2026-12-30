@@ -1,7 +1,7 @@
 """The page. Stateless on purpose: a visitor's world is just their list of moves, replayed from a fresh start."""
 import difflib, functools, json, os, re, secrets, threading, time
 from concurrent.futures import ThreadPoolExecutor
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 from . import connectors, engine, sandbox
@@ -20,11 +20,11 @@ def shared(owner):
     return owner or os.environ.get("CV_SHOW_REPO") == "1"
 
 
-def note(kind, title, said, sha="", used=()):
+def note(kind, title, said, sha="", used=(), url=""):
     """One line of the timeline: a commit the agent checked, or a vote the owner cast."""
     with lock:
         DATA.mkdir(parents=True, exist_ok=True)
-        entry = {"kind": kind, "title": title, "said": said, "sha": sha, "used": list(used), "at": time.time()}
+        entry = {"kind": kind, "title": title, "said": said, "sha": sha, "used": list(used), "url": url, "at": time.time()}
         with (DATA / "log.jsonl").open("a", encoding="utf-8") as log:
             log.write(json.dumps(entry) + "\n")
 
@@ -57,7 +57,7 @@ def read_cases(folders):
             extra = folder / "with_policy.json"  # the same change, judged against a written policy
             defects = recorded.get("defects", [])
             if extra.exists():
-                defects = defects + json.loads(extra.read_text(encoding="utf-8"))["defects"]
+                defects = defects + [dict(d, policy=True) for d in json.loads(extra.read_text(encoding="utf-8"))["defects"]]
             recorded["questions"] = recorded["questions"] + defects  # both are playable; defects carry "rule"
             meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
             cases[folder.name] = {"folder": folder, "case": read_case(folder), "recorded": recorded, "meta": meta}
@@ -78,13 +78,30 @@ def driven(c):
     return c["case"]["app.py"] + c["recorded"].get("harness", "")
 
 
+def actions(c):
+    """Recorded at discovery time, so the page loads without asking the machines that run code."""
+    return c["recorded"].get("actions") or actions_of(driven(c))
+
+
 def public_case(cid, c):
     return {"harness": c["recorded"].get("harness", ""),
             "id": cid, "meta": c["meta"], "request": c["case"]["REQUEST.md"], "rules": c["case"]["RULES.md"],
-            "actions": actions_of(driven(c)), "seconds": c["recorded"]["seconds"],
-            "questions": [{**{k: q[k] for k in ("question", "headline", "built", "rival", "sequence", "bounds")}, "rule": q.get("rule"),
+            "actions": actions(c), "seconds": c["recorded"]["seconds"],
+            "questions": [{**{k: q[k] for k in ("question", "headline", "built", "rival", "sequence", "bounds")},
+                           "rule": q.get("rule"), "policy": q.get("policy", False),
+                           "recorded": q["trace"][-1]["worlds"],  # shown, and labelled, if the live replay is down
                            "diff": diff(driven(c), q["rival_src"])} for q in c["recorded"]["questions"]],
             "discarded": c["recorded"]["discarded"]}
+
+
+def public_cases(owner):
+    found = []
+    for cid, c in load_cases(owner).items():
+        try:
+            found.append(public_case(cid, c))
+        except (ValueError, KeyError, IndexError, sandbox.Unavailable) as e:  # one bad case never hides the rest
+            print(f"case {cid} not shown:", e)
+    return found
 
 
 def checked_moves(actions, moves):
@@ -98,6 +115,10 @@ def checked_moves(actions, moves):
     return moves
 
 
+def paired(moves, built_world, rival_world):
+    return [{"action": move, "worlds": [a, b]} for move, a, b in zip([None, *moves], built_world, rival_world)]
+
+
 def run_both(built_src, rival_src, moves, took=None):
     """The same moves, at the same time, in the two universes. took collects milliseconds per side."""
     def one(args):
@@ -109,8 +130,18 @@ def run_both(built_src, rival_src, moves, took=None):
         return world
 
     with ThreadPoolExecutor(2) as pool:
+        return paired(moves, *pool.map(one, ((built_src, "a"), (rival_src, "b"))))
+
+
+def run_each(built_src, rival_src, sequences):
+    """run_both for several move lists, in one trip to each universe."""
+    def one(args):
+        src, side = args
+        return sandbox.call_many([["world", {"src": src, "moves": m}] for m in sequences], side)
+
+    with ThreadPoolExecutor(2) as pool:
         worlds = list(pool.map(one, ((built_src, "a"), (rival_src, "b"))))
-    return [{"action": move, "worlds": [a, b]} for move, a, b in zip([None, *moves], *worlds)]
+    return [paired(m, a, b) for m, a, b in zip(sequences, *worlds)]
 
 
 def lookup(body, owner):
@@ -120,7 +151,7 @@ def lookup(body, owner):
         raise ValueError("no such question")
     question = c["recorded"]["questions"][q]
     built_src = driven(c)
-    moves = checked_moves(actions_of(built_src), body.get("moves", question["sequence"]))
+    moves = checked_moves(actions(c), body.get("moves", question["sequence"]))
     return c, question, built_src, moves
 
 
@@ -138,39 +169,63 @@ def slug(text):
 def decide(body, owner):
     c, question, built_src, moves = lookup(body, owner)
     chosen = {"built": 0, "rival": 1}[body["choice"]]
-    trace = run_both(built_src, question["rival_src"], moves)
+    trace, *again = run_each(built_src, question["rival_src"], [moves, *engine.orderings(moves)])
     if trace[-1]["worlds"][0] == trace[-1]["worlds"][1]:
         raise ValueError("both versions agree on these moves, so there is nothing to decide here")
     decision = f"{question['question']} -> {(question['built'], question['rival'])[chosen]}"
-    with ThreadPoolExecutor(5) as pool:
-        again = list(pool.map(lambda order: run_both(built_src, question["rival_src"], order), engine.orderings(moves)))
     code = engine.test_file(engine.make_test(slug(question["question"]), decision, trace, chosen, again),
                             c["recorded"].get("harness", ""))
     sources = (built_src, question["rival_src"])
     changes = c["meta"].get("later", [])
+    other = ("rival", "built")[chosen]
     texts = [(c["folder"] / "later" / x["file"]).read_text(encoding="utf-8") for x in changes]
     jobs = [(sources[0], code), (sources[1], code), (sources[chosen], c["case"]["test_app.py"]), *((s, code) for s in texts)]
-    with ThreadPoolExecutor(5) as pool:
-        built_f, rival_f, original, *later_f = pool.map(lambda j: sandbox.call("tests", {"src": j[0], "test": j[1]}), jobs)
+    done = sandbox.call_many([["tests", {"src": s, "test": t}] for s, t in jobs] +
+                             [["world", {"src": s, "moves": moves}] for s in texts])
+    built_f, rival_f, original, *later_f = done[:len(jobs)]
+    ends = [world[-1] for world in done[len(jobs):]]
     results = {"built": built_f, "rival": rival_f}
-    later = [{**x, "failures": f, "diff": diff(built_src, src, "today", x["file"])}
-             for x, f, src in zip(changes, later_f, texts)]
-    saved = owner and c["folder"].parent == DATA / "cases"  # never the samples: only the owner's own changes
+    keys = engine.scope(trace)
+
+    def shown(world):
+        return [[k, [world["status"], world["value"]] if k == engine.ANSWER else world["state"].get(k)] for k in keys]
+
+    later = [{**x, "verdict": engine.verdict(f), "got": shown(end), "diff": diff(built_src, src, "today", x["file"])}
+             for x, f, src, end in zip(changes, later_f, texts, ends)]
+    live = c["folder"].parent == DATA / "cases"  # never the samples: only the owner's own changes are remembered
+    problem = ""
+    if original:
+        problem = "your existing tests fail on the version you chose"
+    elif engine.verdict(results[body["choice"]]) != "ok" or engine.verdict(results[other]) != "reversed":
+        problem = "the new test does not tell the two versions apart"
+    elif run_both(built_src, question["rival_src"], moves) != trace:
+        problem = "running the same moves again gave a different result"
+    saved, filed = owner and live and not problem, False
     if saved:
-        with lock:
-            (DATA / "decisions").mkdir(parents=True, exist_ok=True)
-            path = DATA / "decisions" / f"test_{body['case']}_{slug(question['question'])}.py"
-            path.write_text(code, encoding="utf-8")
-    filed = False
-    if saved:
+        path = remember(f"test_{body['case']}_{slug(question['question'])}.py", code, sources[chosen])
         try:
             filed = connectors.box_save(f"casting-vote-{path.stem}-{int(time.time())}.py.txt", code)
         except RuntimeError as e:  # the decision is already saved; Box is the copy
             print("box upload failed:", e)
         note("vote", question["question"], [(question["built"], question["rival"])[chosen]], body["case"],
              ["test written"] + ["filed in Box"] * bool(filed))
+    kept = shown(trace[-1]["worlds"][chosen])
     return {"test": code, "results": results, "original_failures": original, "later": later, "saved": saved,
-            "filed_in_box": filed}
+            "filed_in_box": filed, "live": live, "problem": problem, "kept": kept}
+
+
+def remember(name, code, chosen_src):
+    """Keep the decision. An older one that the new choice reverses is set aside: the latest vote wins."""
+    with lock:
+        folder = DATA / "decisions"
+        folder.mkdir(parents=True, exist_ok=True)
+        for old in folder.glob("test_*.py"):
+            failures = sandbox.call("tests", {"src": chosen_src, "test": old.read_text(encoding="utf-8")})
+            if old.name != name and engine.verdict(failures) == "reversed":
+                old.replace(old.with_suffix(".superseded"))
+        path = folder / name
+        path.write_text(code, encoding="utf-8")
+        return path
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -197,7 +252,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             return self.send(200, (STATIC / "index.html").read_bytes(), "text/html")
         if path == "/api/cases":
-            return self.send(200, [public_case(cid, c) for cid, c in load_cases(self.owner()).items()])
+            return self.send(200, public_cases(self.owner()))
         if path == "/api/log":
             return self.send(200, timeline(self.owner()))
         self.send(404, {"error": "not found"})
@@ -220,19 +275,14 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, result)
         except (ValueError, KeyError, TypeError, IndexError, RecursionError) as e:
             self.send(400, {"error": str(e)})
+        except sandbox.Unavailable as e:
+            print(e)
+            self.send(503, {"error": "the replay machines are unavailable right now"})
 
 
 def serve(port=8080):
-    def warm():  # fetch the action lists so the first visitor does not wait
-        for cid, c in load_cases().items():
-            try:
-                public_case(cid, c)
-            except ValueError as e:  # a universe still asleep; the first request will try again
-                print("warm-up:", e)
-                return
-    threading.Thread(target=warm, daemon=True).start()
     print(f"Casting Vote on http://localhost:{port}")
-    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
+    sandbox.Server(("0.0.0.0", port), Handler).serve_forever()
 
 
 if __name__ == "__main__":

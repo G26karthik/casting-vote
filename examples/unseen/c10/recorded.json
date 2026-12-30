@@ -164,7 +164,8 @@
     "states": 16,
     "depth": 2,
     "exhaustive": true,
-    "walks": 0
+    "walks": 0,
+    "shortest": true
    },
    "headline": "After Vera drops to one night, Wim and Xenia each owe Vera 12.85 with re-splitting, versus 10.00 without.",
    "matters": 5
@@ -179,5 +180,31 @@
  ],
  "rule_breaks": [],
  "existing_test_failures": [],
- "seconds": 76.6
+ "seconds": 76.6,
+ "actions": {
+  "add_expense": {
+   "payer": [
+    "Vera",
+    "Wim",
+    "Xenia"
+   ],
+   "amount": [
+    30,
+    45,
+    90
+   ]
+  },
+  "set_nights": {
+   "name": [
+    "Vera",
+    "Wim",
+    "Xenia"
+   ],
+   "nights": [
+    1,
+    2,
+    3
+   ]
+  }
+ }
 }

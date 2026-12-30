@@ -54,9 +54,16 @@ def moves(actions):
             yield name, dict(zip(params, values))
 
 
+def rows(db, table):
+    try:  # row ids are state too: code can read them
+        return tuple(db.execute(f'select rowid, * from "{table}"').fetchall())
+    except sqlite3.OperationalError:  # a table without row ids
+        return tuple(db.execute(f'select * from "{table}"').fetchall())
+
+
 def state(db):
     tables = [r[0] for r in db.execute("select name from sqlite_master where type='table' order by name")]
-    return tuple((t, tuple(db.execute(f'select * from "{t}"').fetchall())) for t in tables)
+    return tuple((t, rows(db, t)) for t in tables)
 
 
 def step(mods, dbs, action, params):
@@ -79,8 +86,24 @@ def replay(mods, sequence):
     return trace
 
 
-def find_difference(a, b, max_depth=8, max_states=20000, walks=3000, walk_len=30, seed=0):
-    """Breadth-first over every move sequence, so the first difference found is a shortest one.
+def find_difference(a, b, max_depth=8, max_states=20000, walks=3000, walk_len=30, seed=0, check=5000):
+    """search(), then an independent second pass: replay every shorter sequence from a fresh start, without the
+    search's shortcuts. Only then may bounds say "shortest" (when there are at most `check` such sequences)."""
+    sequence, bounds = search(a, b, max_depth, max_states, walks, walk_len, seed)
+    if sequence is None:
+        return sequence, bounds
+    all_moves = list(moves(a.ACTIONS))
+    bounds["shortest"] = sum(len(all_moves) ** n for n in range(1, len(sequence))) <= check
+    if bounds["shortest"]:
+        for n in range(1, len(sequence)):
+            for shorter in itertools.product(all_moves, repeat=n):
+                if differs((a, b), list(shorter)):
+                    return list(shorter), bounds
+    return sequence, bounds
+
+
+def search(a, b, max_depth, max_states, walks, walk_len, seed):
+    """Breadth-first over move sequences, skipping states already visited.
     Past max_states it switches to seeded random walks. Returns (sequence or None, bounds)."""
     mods, all_moves = (a, b), list(moves(a.ACTIONS))
     dbs = [connect(), connect()]
@@ -147,15 +170,17 @@ def shrink(mods, seq):
 
 
 def run_tests(app_mod, test_src):
-    """Run plain test_* functions with `import app` bound to app_mod. Returns failures."""
+    """Run plain test_* functions with `import app` bound to app_mod. Returns failures, one "name: Type: message" each.
+    A suite that runs nothing is a failure: it shows nothing about either version."""
     previous = sys.modules.get("app")
     sys.modules["app"] = app_mod
-    failures = []
+    failures, ran = [], 0
     try:
         ns = {"__name__": "test_app"}
         exec(compile(test_src, "test_app.py", "exec"), ns)
         for name, fn in list(ns.items()):
             if name.startswith("test_") and callable(fn):
+                ran += 1
                 try:
                     fn()
                 except Exception as e:
@@ -163,7 +188,12 @@ def run_tests(app_mod, test_src):
             elif isinstance(fn, type) and issubclass(fn, unittest.TestCase):
                 result = unittest.TestResult()
                 unittest.defaultTestLoader.loadTestsFromTestCase(fn).run(result)
+                ran += result.testsRun - len(result.skipped)
                 failures += [f"{t.id()}: {err.strip().splitlines()[-1]}" for t, err in result.failures + result.errors]
+        if not ran:
+            failures.append("suite: NoTests: no test ran")
+    except Exception as e:  # the suite itself would not load against this version
+        failures.append(f"suite: {type(e).__name__}: {e}")
     finally:
         if previous is None:
             sys.modules.pop("app", None)
@@ -187,6 +217,8 @@ def step(db, action, **params):
         return ["ok", json.loads(json.dumps(getattr(app, action)(db, **params)))]
     except ValueError:
         return ["rejected", None]
+    except Exception as e:
+        return ["crashed", type(e).__name__]
 
 
 def seen(db):
@@ -213,30 +245,54 @@ def test_file(body, harness=""):
 
 
 def make_test(name, decision, trace, chosen, reorderings=()):
-    """Executable memory of a choice. The main test replays the example and fails only if what you turned down comes
-    back, so later changes to things you never decided stay quiet. The *_order tests replay the same moves in other
-    orders: a failure there is worth a look, not proof that the call was undone. reorderings are traces of those."""
-    other = 1 - chosen
-    lines = [f"def test_{name}():", f"    # You decided: {' '.join(decision.split())}", "    db = fresh()"]
-    steps = trace[1:]
-    for i, t in enumerate(steps):
-        action, params = t["action"]
-        args = "".join(f", {k}={v!r}" for k, v in params.items())
-        call = f"step(db, {action!r}{args})"
-        last = i == len(steps) - 1
-        mine, theirs = t["worlds"][chosen], t["worlds"][other]
-        if last and [mine["status"], mine["value"]] != [theirs["status"], theirs["value"]]:
-            lines.append(f"    assert {call} != {[theirs['status'], theirs['value']]!r}")
-        else:
-            lines.append(f"    {call}")
-    mine, theirs = trace[-1]["worlds"][chosen]["state"], trace[-1]["worlds"][other]["state"]
-    keys = [k for k in mine if mine[k] != theirs.get(k)]
-    lines += [f"    assert seen(db)[{k!r}] != {theirs.get(k)!r}" for k in keys]
+    """Executable memory of a choice, limited to what the two readings disagreed about at the end of the example
+    (the answer to the last move and/or some things observe() shows). Three outcomes: what you chose passes,
+    exactly what you turned down fails test_kept_*, anything else fails only test_review_*. reorderings are traces
+    of the same moves in other orders; a difference there is for review, not proof the call was undone."""
+    mine, theirs = (trace[-1]["worlds"][side] for side in (chosen, 1 - chosen))
+    keys = scope(trace)
+    moved = [t["action"] for t in trace[1:]]
+
+    def values(world):
+        return {k: [world["status"], world["value"]] if k == ANSWER else world["state"].get(k) for k in keys}
+
+    lines = [f"MOVES = {[(a, p) for a, p in moved]!r}", "", "",
+             "def outcome(moves):",
+             "    db, answer = fresh(), None",
+             "    for action, params in moves:",
+             "        answer = step(db, action, **params)",
+             "    now = seen(db)",
+             "    return {" + ", ".join(f"{k!r}: answer" if k == ANSWER else f"{k!r}: now.get({k!r})" for k in keys) + "}",
+             "", "",
+             f"def test_kept_{name}():",
+             f"    # You decided: {' '.join(decision.split())}",
+             "    # Fails only if exactly what you turned down comes back.",
+             f"    assert outcome(MOVES) != {values(theirs)!r}",
+             "", "",
+             f"def test_review_{name}():",
+             "    # Fails when the result is neither what you chose nor what you turned down.",
+             f"    assert outcome(MOVES) == {values(mine)!r}"]
     for n, again in enumerate(reorderings, 2):
-        lines += ["", "", f"def test_{name}_order{n}():", "    db = fresh()"]
-        lines += [f"    step(db, {t['action'][0]!r}{''.join(f', {k}={v!r}' for k, v in t['action'][1].items())})"
-                  for t in again[1:]]
-        here, there = (again[-1]["worlds"][side]["state"] for side in (chosen, other))
-        lines += [f"    assert seen(db)[{k!r}] != {there[k]!r}" if here[k] != there[k] else
-                  f"    assert seen(db)[{k!r}] == {here[k]!r}" for k in keys]
+        lines += ["", "", f"def test_review_{name}_order{n}():",
+                  f"    assert outcome({[t['action'] for t in again[1:]]!r}) == {values(again[-1]['worlds'][chosen])!r}"]
     return "\n".join(lines) + "\n"
+
+
+ANSWER = "the answer to the last move"
+
+
+def scope(trace):
+    """What the two versions disagree about at the end of the example. A saved choice speaks about nothing else."""
+    a, b = trace[-1]["worlds"]
+    keys = [k for k in a["state"] if a["state"][k] != b["state"].get(k)]
+    return keys + [ANSWER] * ([a["status"], a["value"]] != [b["status"], b["value"]])
+
+
+def verdict(failures):
+    """What the failures of a saved decision mean: "ok", "reversed", "changed" (worth a look) or "error"."""
+    found = [f.split(": ", 2) for f in failures]
+    if any(f[1] == "AssertionError" and "test_kept_" in f[0] for f in found):
+        return "reversed"
+    if any(f[1] != "AssertionError" for f in found):
+        return "error"
+    return "changed" if found else "ok"

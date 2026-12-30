@@ -4,5 +4,29 @@
  "discarded": [],
  "rule_breaks": [],
  "existing_test_failures": [],
- "seconds": 12.3
+ "seconds": 12.3,
+ "actions": {
+  "sign_up": {
+   "name": [
+    "Imran",
+    "Jo",
+    "Kofi"
+   ],
+   "shift": [
+    "Saturday kitchen",
+    "Sunday van"
+   ]
+  },
+  "drop_out": {
+   "name": [
+    "Imran",
+    "Jo",
+    "Kofi"
+   ],
+   "shift": [
+    "Saturday kitchen",
+    "Sunday van"
+   ]
+  }
+ }
 }

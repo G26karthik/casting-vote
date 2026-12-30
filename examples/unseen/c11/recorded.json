@@ -4,5 +4,44 @@
  "discarded": [],
  "rule_breaks": [],
  "existing_test_failures": [],
- "seconds": 9.6
+ "seconds": 9.6,
+ "actions": {
+  "receive": {
+   "product": [
+    "Milk",
+    "Yoghurt"
+   ],
+   "use_by": [
+    5,
+    9,
+    12
+   ],
+   "quantity": [
+    2,
+    4
+   ]
+  },
+  "throw_out": {
+   "product": [
+    "Milk",
+    "Yoghurt"
+   ],
+   "use_by": [
+    5,
+    9,
+    12
+   ]
+  },
+  "sell": {
+   "product": [
+    "Milk",
+    "Yoghurt"
+   ],
+   "quantity": [
+    1,
+    3,
+    5
+   ]
+  }
+ }
 }

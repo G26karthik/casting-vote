@@ -30,7 +30,8 @@
         "states": 17,
         "depth": 3,
         "exhaustive": true,
-        "walks": 0
+        "walks": 0,
+        "shortest": true
       },
       "trace": [
         {
@@ -194,7 +195,8 @@
         "states": 17,
         "depth": 3,
         "exhaustive": true,
-        "walks": 0
+        "walks": 0,
+        "shortest": true
       },
       "trace": [
         {
@@ -330,5 +332,18 @@
   "defects": [],
   "discarded": [],
   "existing_test_failures": [],
-  "seconds": 21.2
+  "seconds": 21.2,
+  "actions": {
+    "save": {
+      "album": [
+        "Downloads",
+        "Wedding album"
+      ],
+      "photo": [
+        "first dance",
+        "the cake"
+      ]
+    },
+    "remove_duplicates": {}
+  }
 }

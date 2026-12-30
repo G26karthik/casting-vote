@@ -4,5 +4,33 @@
  "discarded": [],
  "rule_breaks": [],
  "existing_test_failures": [],
- "seconds": 7.1
+ "seconds": 7.1,
+ "actions": {
+  "drive_in": {
+   "plate": [
+    "KA-11",
+    "TN-22",
+    "MH-33"
+   ],
+   "kind": [
+    "car",
+    "motorbike"
+   ]
+  },
+  "drive_out": {
+   "plate": [
+    "KA-11",
+    "TN-22",
+    "MH-33"
+   ]
+  },
+  "pass_time": {
+   "hours": [
+    1,
+    2,
+    4,
+    25
+   ]
+  }
+ }
 }

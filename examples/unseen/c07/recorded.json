@@ -4,5 +4,36 @@
  "discarded": [],
  "rule_breaks": [],
  "existing_test_failures": [],
- "seconds": 6.5
+ "seconds": 6.5,
+ "actions": {
+  "book": {
+   "guest": [
+    "Noor",
+    "Olek"
+   ],
+   "start": [
+    24,
+    30,
+    48
+   ]
+  },
+  "cancel": {
+   "guest": [
+    "Noor",
+    "Olek"
+   ],
+   "start": [
+    24,
+    30,
+    48
+   ]
+  },
+  "pass_time": {
+   "hours": [
+    1,
+    5,
+    24
+   ]
+  }
+ }
 }

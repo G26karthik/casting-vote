@@ -4,5 +4,35 @@
  "discarded": [],
  "rule_breaks": [],
  "existing_test_failures": [],
- "seconds": 9
+ "seconds": 9,
+ "actions": {
+  "borrow": {
+   "reader": [
+    "Leo",
+    "Mia",
+    "Ms Okafor"
+   ],
+   "title": [
+    "Dune",
+    "Emma"
+   ]
+  },
+  "give_back": {
+   "title": [
+    "Dune",
+    "Emma"
+   ]
+  },
+  "place_hold": {
+   "reader": [
+    "Leo",
+    "Mia",
+    "Ms Okafor"
+   ],
+   "title": [
+    "Dune",
+    "Emma"
+   ]
+  }
+ }
 }

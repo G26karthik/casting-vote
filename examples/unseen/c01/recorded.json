@@ -140,7 +140,8 @@
     "states": 133,
     "depth": 3,
     "exhaustive": true,
-    "walks": 0
+    "walks": 0,
+    "shortest": true
    },
    "headline": "A user who uploaded beach.jpg, then identical scan.pdf, keeps only beach.jpg in one version and only scan.pdf in the other.",
    "matters": 3
@@ -150,5 +151,33 @@
  "discarded": [],
  "rule_breaks": [],
  "existing_test_failures": [],
- "seconds": 14.7
+ "seconds": 14.7,
+ "actions": {
+  "upload": {
+   "folder": [
+    "Inbox",
+    "Photos",
+    "Backup"
+   ],
+   "name": [
+    "beach.jpg",
+    "scan.pdf"
+   ],
+   "content": [
+    "sunset picture",
+    "dentist bill"
+   ]
+  },
+  "remove": {
+   "path": [
+    "Inbox/beach.jpg",
+    "Inbox/scan.pdf",
+    "Photos/beach.jpg",
+    "Photos/scan.pdf",
+    "Backup/beach.jpg",
+    "Backup/scan.pdf"
+   ]
+  },
+  "remove_duplicates": {}
+ }
 }

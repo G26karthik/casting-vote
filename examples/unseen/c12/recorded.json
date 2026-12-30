@@ -114,7 +114,8 @@
     "states": 3,
     "depth": 2,
     "exhaustive": true,
-    "walks": 0
+    "walks": 0,
+    "shortest": true
    },
    "headline": "After Yara is skipped and Zeno cleans, Abel is on duty in one version, but Yara is in the other.",
    "matters": 3
@@ -124,5 +125,9 @@
  "discarded": [],
  "rule_breaks": [],
  "existing_test_failures": [],
- "seconds": 24.4
+ "seconds": 24.4,
+ "actions": {
+  "finish": {},
+  "skip": {}
+ }
 }

@@ -158,7 +158,8 @@
     "states": 3,
     "depth": 2,
     "exhaustive": true,
-    "walks": 0
+    "walks": 0,
+    "shortest": true
    },
    "headline": "Pia, a Basic member who renews twice without spending, ends with 1 credit instead of 2 because the unused one is lost.",
    "matters": 4
@@ -168,5 +169,19 @@
  "discarded": [],
  "rule_breaks": [],
  "existing_test_failures": [],
- "seconds": 15.4
+ "seconds": 15.4,
+ "actions": {
+  "renew": {
+   "member": [
+    "Pia",
+    "Quinn"
+   ]
+  },
+  "get_audiobook": {
+   "member": [
+    "Pia",
+    "Quinn"
+   ]
+  }
+ }
 }

@@ -74,6 +74,8 @@ def prove(case, decision, adapter="", remembered=()):
         rival_src = apply_edits(case["app.py"], decision["edits"]) + adapter
         proof = sandbox.call("prove", {"app": case["app.py"] + adapter, "rival": rival_src, "test": case["test_app.py"],
                                        "remembered": list(remembered)})
+    except sandbox.Unavailable:
+        raise  # our failure, not the rival's: the review must be tried again
     except Exception as e:  # untrusted rival code: any failure discards the candidate, never the run
         return None, f"rival did not run: {e}"
     if "reason" in proof:
@@ -96,6 +98,9 @@ def quoted(quote, case):
 def discover(folder, log=lambda message: None, remembered=()):
     started, case = time.time(), read_case(folder)
     failures = sandbox.call("tests", {"src": case["app.py"], "test": case["test_app.py"]})
+    if failures:  # no tie to break: say so instead of comparing readings
+        return {"questions": [], "defects": [], "discarded": [], "harness": "", "existing_test_failures": failures,
+                "blocked": failures[0], "errors": 0, "seconds": round(time.time() - started, 1)}
     adapter = ""
     if not harness.has_interface(case["app.py"]):
         log("writing a harness so the module can be driven")
@@ -103,7 +108,7 @@ def discover(folder, log=lambda message: None, remembered=()):
     log("reading the change")
     proposal = ask_json(PROPOSE + documents(case, FILES)
                         + (f"\n===== harness (appended to app.py at run time; do not edit) =====\n{adapter}" if adapter else ""))
-    proven, discarded = [], []
+    proven, discarded, errors = [], [], 0
     for decision in proposal.get("decisions", [])[:3]:
         log(f"running both versions: {decision.get('question', '?')}")
         found, reason = prove(case, decision, adapter, remembered)
@@ -112,6 +117,7 @@ def discover(folder, log=lambda message: None, remembered=()):
         if found:
             proven.append(found)
         else:
+            errors += reason.startswith("rival did not run")
             discarded.append({"question": decision.get("question", ""), "why": reason})
     questions, defects = [], []
     if proven:
@@ -134,7 +140,8 @@ def discover(folder, log=lambda message: None, remembered=()):
             elif p["matters"] <= 1:
                 discarded.append({"question": p["question"], "why": "too small to interrupt you about"})
             else:
-                questions.append(p)
+                questions.append(dict(p, rule=None))  # the proposer's claim of a rule did not pass the check
     questions.sort(key=lambda p: -p["matters"])
     return {"questions": questions, "defects": defects, "discarded": discarded, "harness": adapter,
-            "existing_test_failures": failures, "seconds": round(time.time() - started, 1)}
+            "existing_test_failures": failures, "errors": errors, "actions": sandbox.call("actions", {"src": case["app.py"] + adapter}),
+            "seconds": round(time.time() - started, 1)}

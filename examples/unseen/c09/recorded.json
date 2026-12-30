@@ -4,5 +4,29 @@
  "discarded": [],
  "rule_breaks": [],
  "existing_test_failures": [],
- "seconds": 4.9
+ "seconds": 4.9,
+ "actions": {
+  "vote": {
+   "member": [
+    "Rana",
+    "Sven",
+    "Tomas",
+    "Uma"
+   ],
+   "place": [
+    "Thai Garden",
+    "Pizzeria",
+    "Curry House"
+   ]
+  },
+  "take_back": {
+   "member": [
+    "Rana",
+    "Sven",
+    "Tomas",
+    "Uma"
+   ]
+  },
+  "close": {}
+ }
 }

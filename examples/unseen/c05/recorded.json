@@ -123,7 +123,8 @@
     "states": 17,
     "depth": 2,
     "exhaustive": true,
-    "walks": 0
+    "walks": 0,
+    "shortest": true
    },
    "headline": "After Bruno withdraws, Asha loses the point for beating Bruno in one version but keeps it in the other.",
    "matters": 4,
@@ -133,5 +134,29 @@
  "discarded": [],
  "rule_breaks": [],
  "existing_test_failures": [],
- "seconds": 17.2
+ "seconds": 17.2,
+ "actions": {
+  "report": {
+   "winner": [
+    "Asha",
+    "Bruno",
+    "Chen",
+    "Dita"
+   ],
+   "loser": [
+    "Asha",
+    "Bruno",
+    "Chen",
+    "Dita"
+   ]
+  },
+  "withdraw": {
+   "name": [
+    "Asha",
+    "Bruno",
+    "Chen",
+    "Dita"
+   ]
+  }
+ }
 }

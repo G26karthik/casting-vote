@@ -38,7 +38,8 @@
     "states": 741,
     "depth": 4,
     "exhaustive": true,
-    "walks": 0
+    "walks": 0,
+    "shortest": true
    },
    "trace": [
     {
@@ -211,5 +212,38 @@
  "discarded": [],
  "harness": "\n\n# ---- harness written by Casting Vote: how it drives and watches this module ----\nACTIONS = {\n    \"submit_ticket\": {\"title\": [\"printer jam\", \"server down\"], \"priority\": [\"high\", \"normal\", \"low\"]},\n    \"take_ticket\": {\"agent\": [\"mira\", \"jon\"]},\n    \"close_ticket\": {\"ticket_id\": [1, 2, 3]},\n    \"reopen_ticket\": {\"ticket_id\": [1, 2, 3]},\n}\n\n\ndef setup(db):\n    db.execute(\"CREATE TABLE moves (seq INTEGER PRIMARY KEY, kind TEXT, first TEXT, second TEXT)\")\n\n\ndef harness_apply(desk, kind, first, second):\n    if kind == \"submit\":\n        desk.submit(first, second)\n    elif kind == \"take\":\n        desk.take_next(first)\n    else:\n        number = int(first)\n        if number not in desk.tickets:\n            raise ValueError(\"no such ticket\")\n        if kind == \"close\":\n            desk.close(number)\n        else:\n            desk.reopen(number)\n\n\ndef harness_load(db):\n    desk = Helpdesk()\n    for kind, first, second in db.execute(\"SELECT kind, first, second FROM moves ORDER BY seq\").fetchall():\n        harness_apply(desk, kind, first, second)\n    return desk\n\n\ndef harness_move(db, kind, first, second=\"\"):\n    harness_apply(harness_load(db), kind, first, second)\n    db.execute(\"INSERT INTO moves (kind, first, second) VALUES (?, ?, ?)\", (kind, first, second))\n\n\ndef submit_ticket(db, title, priority):\n    harness_move(db, \"submit\", title, priority)\n\n\ndef take_ticket(db, agent):\n    harness_move(db, \"take\", agent)\n\n\ndef close_ticket(db, ticket_id):\n    harness_move(db, \"close\", ticket_id)\n\n\ndef reopen_ticket(db, ticket_id):\n    harness_move(db, \"reopen\", ticket_id)\n\n\ndef harness_line(ticket):\n    text = f\"#{ticket.id} {ticket.title} ({ticket.priority})\"\n    if ticket.agent is not None:\n        text += f\", agent {ticket.agent}\"\n    return text\n\n\ndef observe(db):\n    desk = harness_load(db)\n    tickets = list(desk.tickets.values())\n    return {\n        \"waiting, next first\": [harness_line(desk.tickets[number]) for number in desk.queue()],\n        \"being worked on\": [harness_line(t) for t in tickets if t.status is Status.IN_PROGRESS],\n        \"closed\": [harness_line(t) for t in tickets if t.status is Status.CLOSED],\n    }\n",
  "existing_test_failures": [],
- "seconds": 55
+ "seconds": 55,
+ "actions": {
+  "submit_ticket": {
+   "title": [
+    "printer jam",
+    "server down"
+   ],
+   "priority": [
+    "high",
+    "normal",
+    "low"
+   ]
+  },
+  "take_ticket": {
+   "agent": [
+    "mira",
+    "jon"
+   ]
+  },
+  "close_ticket": {
+   "ticket_id": [
+    1,
+    2,
+    3
+   ]
+  },
+  "reopen_ticket": {
+   "ticket_id": [
+    1,
+    2,
+    3
+   ]
+  }
+ }
 }

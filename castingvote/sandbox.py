@@ -1,7 +1,7 @@
 """The only door to executing code. Locally: a throwaway subprocess. On Fly: a Sprite with no connectors and no egress.
 
 The controller (which holds the connectors) never imports a change or a model-written rival."""
-import re, json, os, secrets, subprocess, sys, urllib.request
+import re, json, os, secrets, subprocess, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -34,23 +34,28 @@ def op_prove(p):
     built, rival = engine.load(p["app"]), engine.load(p["rival"])
     if rival.ACTIONS != built.ACTIONS:
         return {"reason": "rival changed the actions"}
-    broken = {f.split(":", 1)[0] for f in engine.run_tests(built, p["test"])}
-    if failures := [f for f in engine.run_tests(rival, p["test"]) if f.split(":", 1)[0] not in broken]:
-        return {"reason": "rival fails the existing tests: " + failures[0]}
+    for who, mod in (("delivered code", built), ("rival", rival)):
+        if failures := engine.run_tests(mod, p["test"]):  # "both pass your tests" must be true of both
+            return {"reason": f"the {who} does not pass the existing tests: {failures[0]}"}
     # A promise that separates the two versions means this point is settled (and if broken, is reported as broken).
     # Only the example the owner actually judged counts here, not its reorderings.
     def undone(mod, test):
-        return any("_order" not in f.split(":", 1)[0] for f in engine.run_tests(mod, test))
+        return engine.verdict(engine.run_tests(mod, test)) == "reversed"
 
     if any(undone(built, t) != undone(rival, t) for t in p.get("remembered", [])):
         return {"reason": "you already decided this"}
+    built, rival = engine.load(p["app"]), engine.load(p["rival"])  # clean instances for the search
     sequence, bounds = engine.find_difference(built, rival)
     if sequence is None:
         return {"reason": f"no observable difference in {bounds['states']} states"}
     return {"sequence": sequence, "bounds": bounds, "trace": engine.replay((built, rival), sequence)}
 
 
-OPS = {"actions": op_actions, "world": op_world, "tests": op_tests, "prove": op_prove}
+def op_batch(p):
+    return [OPS[op](payload) for op, payload in p["jobs"] if op != "batch"]
+
+
+OPS = {"actions": op_actions, "world": op_world, "tests": op_tests, "prove": op_prove, "batch": op_batch}
 
 
 def seal():
@@ -60,9 +65,10 @@ def seal():
         writing = event == "open" and (any(c in str(args[1]) for c in "wax+") or
                                        (isinstance(args[2], int) and args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT)))
         disk_db = event == "sqlite3.connect" and str(args[0]) != ":memory:"
+        secret = event == "open" and str(args[0]).startswith(("/proc", "/sys"))  # the parent's environment
         outside = (event.startswith(("os.", "subprocess.", "socket.", "shutil.", "ctypes.", "winreg.", "pty."))
                    and event not in ("os.listdir", "os.scandir"))
-        if writing or disk_db or outside or event == "sqlite3.load_extension":
+        if writing or disk_db or secret or outside or event == "sqlite3.load_extension":
             raise PermissionError(f"blocked in the sandbox: {event}")
 
     sys.addaudithook(refuse)
@@ -88,24 +94,56 @@ def sprite(side):
     return found[1] if found else None
 
 
+class Unavailable(RuntimeError):
+    """The machine that runs code could not be used. Says nothing about the code: try again, never call it quiet."""
+
+
 def call(op, payload, side="a"):
     """side picks which universe: "a" runs what was built, "b" the rival."""
     url = os.environ.get(f"CV_UNIVERSE_{side.upper()}")
     if not url:
+        if os.environ.get("CV_REQUIRE_SPRITES"):  # a deployment never runs code where the connectors are
+            raise Unavailable(f"universe {side} is not configured")
         return run_child(op, payload)
     headers = {"content-type": "application/json"}
     if token := os.environ.get("CV_UNIVERSE_TOKEN"):
         headers["authorization"] = f"Bearer {token}"
     request = urllib.request.Request(f"{url.rstrip('/')}/{op}", json.dumps(payload).encode(), headers)
-    try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT + 30) as response:
-            return json.load(response)
-    except OSError as e:
-        raise ValueError(f"universe {side} did not answer: {e}") from e
+    for attempt in range(6):  # every operation is a pure function of its payload, so it is safe to ask again
+        try:
+            with in_flight, urllib.request.urlopen(request, timeout=TIMEOUT + 30) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as e:
+            if e.code == 400:  # the code's own fault
+                raise ValueError(json.load(e).get("error", "the code did not run")) from e
+            if e.code not in (502, 503, 504) or attempt == 5:  # the private network drops some calls in a burst
+                raise Unavailable(f"universe {side} answered HTTP {e.code}") from e
+        except (OSError, ValueError) as e:
+            if not isinstance(getattr(e, "reason", e), ConnectionError) or attempt == 5:
+                raise Unavailable(f"universe {side} did not answer: {e}") from e
+        print(f"universe {side} {op}: asking again, attempt {attempt + 2}", flush=True)
+        time.sleep(0.2 * 2 ** attempt)
+    raise Unavailable(f"universe {side} did not answer")  # not reached: the last attempt raises above
+
+
+in_flight = threading.BoundedSemaphore(4)  # the private network resets connections when many open at once
+
+
+def call_many(jobs, side="a"):
+    """Several [op, payload] in one trip. The network between machines drops calls when a vote makes dozens."""
+    return call("batch", {"jobs": jobs}, side)
+
+
+class Server(ThreadingHTTPServer):
+    request_queue_size = 128  # the default of 5 refuses connections when a few visitors vote at once
+
+
+slots = threading.BoundedSemaphore(8)  # code runs at once on a small machine; the rest wait their turn
 
 
 class Universe(BaseHTTPRequestHandler):
     timeout = 30
+    protocol_version = "HTTP/1.1"  # the controller reuses connections: opening many in a row gets some reset
 
     def do_POST(self):
         op, length = self.path.strip("/"), int(self.headers.get("content-length", 0))
@@ -117,7 +155,9 @@ class Universe(BaseHTTPRequestHandler):
             status, result = 400, {"error": "bad request"}
         else:
             try:
-                result = run_child(op, json.loads(self.rfile.read(length)))
+                payload = json.loads(self.rfile.read(length))
+                with slots:
+                    result = run_child(op, payload)
             except (ValueError, KeyError, TypeError) as e:
                 status, result = 400, {"error": str(e)}
         data = json.dumps(result).encode()
@@ -130,7 +170,7 @@ class Universe(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     if sys.argv[1] == "serve":
-        ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", 8080))), Universe).serve_forever()
+        Server(("0.0.0.0", int(os.environ.get("PORT", 8080))), Universe).serve_forever()
     else:
         real_stdout, sys.stdout = sys.stdout, sys.stderr  # prints inside the code under test never corrupt the reply
         sys.dont_write_bytecode = True
