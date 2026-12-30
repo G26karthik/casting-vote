@@ -1,12 +1,13 @@
 import json, os, sys, tempfile, threading, unittest, urllib.error, urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-os.environ["YC_DATA"] = tempfile.mkdtemp()
+os.environ["CV_DATA"] = tempfile.mkdtemp()
 
-from yourcall import discover, engine, sandbox, web
+from castingvote import agent, connectors, discover, engine, sandbox, web
 
 APP = (ROOT / "examples/dinner/app.py").read_text(encoding="utf-8")
 TESTS = (ROOT / "examples/dinner/test_app.py").read_text(encoding="utf-8")
@@ -67,14 +68,14 @@ class Universes(unittest.TestCase):
         for s in servers:
             s.RequestHandlerClass.log_message = lambda *a: None
             threading.Thread(target=s.serve_forever, daemon=True).start()
-        env = {"YC_UNIVERSE_A": f"http://127.0.0.1:{servers[0].server_port}",
-               "YC_UNIVERSE_B": f"http://127.0.0.1:{servers[1].server_port}", "YC_UNIVERSE_TOKEN": "t0k"}
+        env = {"CV_UNIVERSE_A": f"http://127.0.0.1:{servers[0].server_port}",
+               "CV_UNIVERSE_B": f"http://127.0.0.1:{servers[1].server_port}", "CV_UNIVERSE_TOKEN": "t0k"}
         os.environ.update(env)
         try:
             trace = web.run_both(APP, STRICT, [["join", {"name": "Ana", "size": 2}], ["cancel", {"seats": 1}]])
             self.assertEqual(len(trace), 3)
             with self.assertRaises(ValueError):
-                urllib_post(env["YC_UNIVERSE_A"] + "/actions", {"src": APP})
+                urllib_post(env["CV_UNIVERSE_A"] + "/actions", {"src": APP})
         finally:
             for key in env:
                 os.environ.pop(key, None)
@@ -134,6 +135,36 @@ class Page(unittest.TestCase):
         case = {"REQUEST.md": "Serve people\nin order.", "RULES.md": ""}
         self.assertTrue(discover.quoted("serve people in  order.", case))
         self.assertFalse(discover.quoted("smallest first", case))
+
+
+class Timeline(unittest.TestCase):
+    def test_visitors_see_the_watched_repository_only_when_opened(self):
+        web.note("stopped", "Fill more seats", ["**This change undoes a call you made.**"], "38fd864")
+        with mock.patch.dict(os.environ, {"CV_SHOW_REPO": ""}):
+            self.assertEqual(web.timeline(owner=False)["entries"], [])
+            self.assertEqual(web.timeline(owner=True)["entries"][-1]["sha"], "38fd864")
+        with mock.patch.dict(os.environ, {"CV_SHOW_REPO": "1"}):
+            self.assertEqual(web.timeline(owner=False)["entries"][-1]["kind"], "stopped")
+
+    def test_a_checked_commit_is_commented_on_and_logged(self):
+        found = {"questions": [], "defects": [{"rule": "No jumping.", "headline": "Ben goes first."}]}
+        commit = {"sha": "abc1234def", "parents": [], "commit": {"message": "Fill more seats"}}
+        with mock.patch.object(connectors, "file_at", return_value=""), \
+                mock.patch.object(connectors, "box_policy", return_value=""), \
+                mock.patch.object(agent, "discover", return_value=found), \
+                mock.patch.dict(os.environ, {"CV_COMMENT": ""}):
+            agent.review(commit, {"service": "app.py", "tests": "t.py", "rules": "R.md"})
+        entry = web.timeline(owner=True)["entries"][-1]
+        self.assertEqual((entry["kind"], entry["sha"]), ("rule", "abc1234"))
+        self.assertIn("No jumping.", entry["said"][0])
+
+
+class GitHub(unittest.TestCase):
+    def test_file_contents_do_not_depend_on_the_gateway_forwarding_accept(self):
+        reply = json.dumps({"encoding": "base64", "content": "aGVsbG8g\n4pyT\n"}).encode()
+        with mock.patch.dict(os.environ, {"CV_GITHUB_REPO": "me/repo"}), \
+                mock.patch.object(connectors, "http", return_value=reply):
+            self.assertEqual(connectors.file_at("app.py", "main"), "hello \N{CHECK MARK}")
 
 
 if __name__ == "__main__":

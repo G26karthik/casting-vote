@@ -1,7 +1,7 @@
 """The only door to executing code. Locally: a throwaway subprocess. On Fly: a Sprite with no connectors and no egress.
 
 The controller (which holds the connectors) never imports a change or a model-written rival."""
-import json, os, secrets, subprocess, sys, urllib.request
+import re, json, os, secrets, subprocess, sys, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -72,7 +72,7 @@ def run_child(op, payload):
     """Fresh interpreter per operation: a hang or a crash costs that one operation."""
     env = {k: os.environ[k] for k in ("SYSTEMROOT", "PATH", "HOME", "TEMP") if k in os.environ}  # no tokens
     try:
-        done = subprocess.run([sys.executable, "-m", "yourcall.sandbox", op], input=json.dumps(payload),
+        done = subprocess.run([sys.executable, "-m", "castingvote.sandbox", op], input=json.dumps(payload),
                               capture_output=True, text=True, encoding="utf-8", timeout=TIMEOUT,
                               cwd=PACKAGE_ROOT, env={**env, "PYTHONUTF8": "1"})
     except subprocess.TimeoutExpired:
@@ -82,13 +82,19 @@ def run_child(op, payload):
     return json.loads(done.stdout.rsplit("\n", 1)[-1])
 
 
+def sprite(side):
+    """Name of the Sprite behind a universe, or None when the code runs on this machine."""
+    found = re.search(r"//http--(.+?)--", os.environ.get(f"CV_UNIVERSE_{side.upper()}", ""))
+    return found[1] if found else None
+
+
 def call(op, payload, side="a"):
     """side picks which universe: "a" runs what was built, "b" the rival."""
-    url = os.environ.get(f"YC_UNIVERSE_{side.upper()}")
+    url = os.environ.get(f"CV_UNIVERSE_{side.upper()}")
     if not url:
         return run_child(op, payload)
     headers = {"content-type": "application/json"}
-    if token := os.environ.get("YC_UNIVERSE_TOKEN"):
+    if token := os.environ.get("CV_UNIVERSE_TOKEN"):
         headers["authorization"] = f"Bearer {token}"
     request = urllib.request.Request(f"{url.rstrip('/')}/{op}", json.dumps(payload).encode(), headers)
     try:
@@ -103,7 +109,7 @@ class Universe(BaseHTTPRequestHandler):
 
     def do_POST(self):
         op, length = self.path.strip("/"), int(self.headers.get("content-length", 0))
-        token = os.environ.get("YC_UNIVERSE_TOKEN", "")
+        token = os.environ.get("CV_UNIVERSE_TOKEN", "")
         status, result = 200, None
         if token and not secrets.compare_digest(self.headers.get("authorization", ""), f"Bearer {token}"):
             status, result = 403, {"error": "forbidden"}

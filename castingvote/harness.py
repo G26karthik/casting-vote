@@ -61,7 +61,7 @@ def write(app_src, tests):
         harness = ask(prompt).strip()
         if harness.startswith("```"):
             harness = harness.split("\n", 1)[1].rsplit("```", 1)[0]
-        harness = "\n\n# ---- harness written by Your Call: how it drives and watches this module ----\n" + harness + "\n"
+        harness = "\n\n# ---- harness written by Casting Vote: how it drives and watches this module ----\n" + harness + "\n"
         if not (problem := check(app_src + harness)):
             return harness
         prompt += f"\n\nYour previous attempt did not work: {problem}. Write the whole harness again."

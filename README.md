@@ -1,4 +1,4 @@
-# Your Call
+# Casting Vote
 
 **My coding agent decided who gets the last seat. I never told it how.**
 
@@ -6,7 +6,7 @@ I asked for freed dinner seats to go to the waitlist. It did that, and the tests
 line, one seat came free, and the code quietly gave it to the solo guest behind them. Maybe that's right. It's my
 call, and nobody asked me.
 
-Your Call watches the changes I hand to coding agents. It finds the choices they made that I never made, shows me the
+Casting Vote watches the changes I hand to coding agents. It finds the choices they made that I never made, shows me the
 shortest thing that happens differently, and turns my answer into a test that stops the next agent undoing it.
 
 <!-- DEMO: public URL and video go here after deployment -->
@@ -15,13 +15,13 @@ shortest thing that happens differently, and turns my answer into a test that st
 
 Python 3.11 or newer. No dependencies.
 
-    python -m yourcall.web          # http://localhost:8080
+    python -m castingvote.web          # http://localhost:8080
 
 The page replays discoveries already made (recorded in `examples/`), and runs both versions live on every click.
-To make new ones you need a model: by default the Claude Code CLI, or set `YC_LLM`, `YC_BASE_URL`, `YC_MODEL`
+To make new ones you need a model: by default the Claude Code CLI, or set `CV_LLM`, `CV_BASE_URL`, `CV_MODEL`
 (`anthropic` or any OpenAI-compatible endpoint).
 
-    python -m yourcall examples/dinner      # find the decisions in one change
+    python -m castingvote examples/dinner      # find the decisions in one change
     python -m unittest discover -s tests
 
 ## How it works
@@ -64,7 +64,7 @@ First run of each set, on code that had never seen it (one run each):
 | 12 changes written to the harness interface | 6 of 6 (1 wrongly labelled "breaks your rule") | 6 of 6 | found 6 of 6, also asked on 2 of 6 controls |
 | 6 ordinary modules, harness written by the agent | 4 of 4 | 2 of 2 | found 4 of 4, asked on 0 of 2 controls |
 
-So a good text review finds these questions too. What Your Call adds is that each question comes with moves you can run,
+So a good text review finds these questions too. What Casting Vote adds is that each question comes with moves you can run,
 silence when nothing behaves differently, and a test that keeps your answer.
 
 Rerunning all 18 on the final code (no longer blind) gave the same counts. An intermediate version did worse: it

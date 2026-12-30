@@ -3,17 +3,17 @@ import json, os, shutil, subprocess, tempfile, time, urllib.error, urllib.reques
 
 
 def ask(prompt):
-    provider = os.environ.get("YC_LLM", "cli")
+    provider = os.environ.get("CV_LLM", "cli")
     if provider == "cli":  # local development adapter: the Claude Code CLI, with every customisation off
         cmd = [shutil.which("claude"), "-p", "--safe-mode", "--tools=", "--no-session-persistence",
-               "--model", os.environ.get("YC_MODEL", "sonnet")]
+               "--model", os.environ.get("CV_MODEL", "sonnet")]
         done = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8",
                               cwd=tempfile.gettempdir(), timeout=600)
         if done.returncode:
             raise RuntimeError(f"claude CLI failed: {(done.stderr or done.stdout)[-500:]}")
         return done.stdout
-    base, model = os.environ["YC_BASE_URL"].rstrip("/"), os.environ["YC_MODEL"]
-    key = os.environ.get("YC_API_KEY", "")  # empty on a Sprite: the gateway adds the credential
+    base, model = os.environ["CV_BASE_URL"].rstrip("/"), os.environ["CV_MODEL"]
+    key = os.environ.get("CV_API_KEY", "")  # empty on a Sprite: the gateway adds the credential
     message = {"role": "user", "content": prompt}
     if provider == "anthropic":
         url, body = base + "/v1/messages", {"model": model, "max_tokens": 8000, "messages": [message]}

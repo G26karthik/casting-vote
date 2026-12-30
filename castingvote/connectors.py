@@ -1,11 +1,11 @@
 """GitHub and Box. On a Sprite the base URLs are connector gateway URLs and no token exists on the machine."""
-import json, os, time, urllib.error, urllib.parse, urllib.request, uuid
+import base64, json, os, time, urllib.error, urllib.parse, urllib.request, uuid
 
 
 def http(method, url, body=None, headers=None, tries=4):
     """Retry 429/5xx with growing waits (Box's connector drops for about a minute when its token rolls over)."""
     for attempt in range(tries):
-        request = urllib.request.Request(url, body, {"user-agent": "yourcall", **(headers or {})}, method=method)
+        request = urllib.request.Request(url, body, {"user-agent": "castingvote", **(headers or {})}, method=method)
         try:
             with urllib.request.urlopen(request, timeout=60) as response:
                 return response.read()
@@ -18,42 +18,43 @@ def http(method, url, body=None, headers=None, tries=4):
         time.sleep(5 * 3 ** attempt)
 
 
-def github(method, path, payload=None, raw=False):
-    base = os.environ.get("YC_GITHUB_URL", "https://api.github.com").rstrip("/")
-    headers = {"accept": "application/vnd.github.raw+json" if raw else "application/vnd.github+json"}
-    if token := os.environ.get("YC_GITHUB_TOKEN"):  # local development only
+def github(method, path, payload=None):
+    base = os.environ.get("CV_GITHUB_URL", "https://api.github.com").rstrip("/")
+    headers = {"accept": "application/vnd.github+json"}
+    if token := os.environ.get("CV_GITHUB_TOKEN"):  # local development only
         headers["authorization"] = f"Bearer {token}"
-    repo = os.environ["YC_GITHUB_REPO"]
+    repo = os.environ["CV_GITHUB_REPO"]
     data = http(method, f"{base}/repos/{repo}{path}", json.dumps(payload).encode() if payload else None, headers)
-    return data.decode("utf-8") if raw else json.loads(data)
+    return json.loads(data)
 
 
 def file_at(path, ref):
     """File contents at a commit, or "" if it did not exist there."""
     try:
-        return github("GET", f"/contents/{urllib.parse.quote(path)}?ref={ref}", raw=True)
+        found = github("GET", f"/contents/{urllib.parse.quote(path)}?ref={ref}")
     except RuntimeError as e:
         if "HTTP 404" in str(e):
             return ""
         raise
+    return base64.b64decode(found["content"]).decode("utf-8")
 
 
 def _box(method, path, body=None, headers=None):
-    base = os.environ["YC_BOX_URL"].rstrip("/")
-    if token := os.environ.get("YC_BOX_TOKEN"):  # local development only
+    base = os.environ["CV_BOX_URL"].rstrip("/")
+    if token := os.environ.get("CV_BOX_TOKEN"):  # local development only
         headers = {**(headers or {}), "authorization": f"Bearer {token}"}
     return http(method, base + path, body, headers)
 
 
 def box_policy():
     """The owner's written house rules, if a Box file is configured."""
-    file_id = os.environ.get("YC_BOX_POLICY_FILE")
+    file_id = os.environ.get("CV_BOX_POLICY_FILE")
     return _box("GET", f"/2.0/files/{int(file_id)}/content").decode("utf-8") if file_id else ""
 
 
 def box_save(name, text):
     """File the decision packet in the owner's Box folder. Returns False if Box is not configured."""
-    folder = os.environ.get("YC_BOX_FOLDER")
+    folder = os.environ.get("CV_BOX_FOLDER")
     if not folder:
         return False
     boundary = uuid.uuid4().hex

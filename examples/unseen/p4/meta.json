@@ -2,5 +2,5 @@
  "title": "Parts reorder",
  "group": "unseen",
  "hook": "“I keep running out of things. Give me a list of the parts I need to reorder, meaning the ones that have dropped below their reorder level.”",
- "sub": "The request, word for word. Ordinary code with no special interface, written by a separate evaluator who never saw Your Call. The agent wrote its own harness, and this is the first run, unedited."
+ "sub": "The request, word for word. Ordinary code with no special interface, written by a separate evaluator who never saw Casting Vote. The agent wrote its own harness, and this is the first run, unedited."
 }

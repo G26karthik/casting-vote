@@ -1,27 +1,34 @@
 #!/usr/bin/env python3
-"""Deploy Your Call to three Fly Sprites (the Free plan's limit) with flyctl >= 0.5.34.
+"""Deploy Casting Vote to three Fly Sprites (the Free plan's limit) with flyctl >= 0.5.34.
 
-    controller    the page and the agent; the only Sprite with connector grants
+    casting-vote  the page and the agent; the only Sprite with connector grants
     universe-a    runs what was built (and the difference search); no connectors, no internet
     universe-b    forked from universe-a; runs the rival
 
-Usage:  python deploy.py --org ORG --config deploy.json [--dry-run]
+Usage:  python deploy.py --org ORG --config deploy.json [--public] [--dry-run]
+The URL stays private unless --public is given.
 deploy.json (not committed): {"github_repo": "me/repo", "github_url": "...gateway/github/conn_x",
   "llm_provider": "anthropic", "llm_url": "...gateway/anthropic/conn_y", "llm_model": "...",
   "box_url": "...gateway/box/conn_z", "box_policy_file": "123", "box_folder": "456"}"""
-import argparse, io, json, secrets, shlex, shutil, subprocess, sys, tarfile, tempfile
+import argparse, json, re, secrets, shlex, shutil, subprocess, sys, tarfile, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-CONTROLLER, A, B = "yourcall", "yourcall-universe-a", "yourcall-universe-b"
-HOME = "/home/sprite/yourcall"
+CONTROLLER, A, B = "casting-vote", "casting-vote-universe-a", "casting-vote-universe-b"
+SIZE = ("--max-cpus", "2", "--max-ram-gb", "4")
+SEALED = {"rules": [{"domain": "*", "action": "deny"}]}
+SECRETS = []  # values never echoed
+HOME = "/home/sprite/castingvote"
 FLY = shutil.which("fly") or shutil.which("flyctl") or "fly"
 
 
 def fly(*args, dry, org, check=True):
     cut = args.index("--") if "--" in args else len(args)  # -o belongs to flyctl, not to the remote command
     command = [FLY, "sprites", *args[:cut], "-o", org, *args[cut:]]
-    print("$", " ".join(shlex.quote(c) for c in command[1:]), flush=True)
+    line = " ".join(shlex.quote(c) for c in command[1:])
+    for secret in SECRETS:
+        line = line.replace(secret, "***")
+    print("$", line, flush=True)
     if dry:
         return ""
     done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -32,23 +39,24 @@ def fly(*args, dry, org, check=True):
 
 def bundle():
     keep = lambda info: None if "__pycache__" in info.name or "/data" in info.name else info
-    path = Path(tempfile.gettempdir()) / "yourcall.tgz"
+    path = Path(tempfile.gettempdir()) / "castingvote.tgz"
     with tarfile.open(path, "w:gz") as tar:
-        for name in ("yourcall", "examples"):
+        for name in ("castingvote", "examples"):
             tar.add(ROOT / name, arcname=name, filter=keep)
     return path
 
 
 def install(sprite, package, run):
-    run("file", "push", "-s", sprite, str(package), "/tmp/yourcall.tgz")
+    run("file", "push", "-s", sprite, str(package), "/tmp/castingvote.tgz")
     run("exec", "-s", sprite, "--", "sh", "-c",
-        f"mkdir -p {HOME} && tar xzf /tmp/yourcall.tgz -C {HOME} && chown -R sprite:sprite {HOME}")
+        f"mkdir -p {HOME} && tar xzf /tmp/castingvote.tgz -C {HOME} && chown -R sprite:sprite {HOME}")
 
 
 def serve(sprite, module, env, run):
     settings = " ".join(f"{k}={shlex.quote(str(v))}" for k, v in env.items())
     run("services", "register", "-s", sprite, "http", "--port", "8080", "--",
         "sh", "-c", f"cd {HOME} && exec env {settings} PORT=8080 PYTHONUTF8=1 python3 -m {module}")
+    run("services", "restart", "-s", sprite, "http")  # register alone keeps the old code running
 
 
 def main():
@@ -56,6 +64,7 @@ def main():
     parser.add_argument("--org", required=True)
     parser.add_argument("--config", required=True)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--public", action="store_true")
     args = parser.parse_args()
     config = json.loads(Path(args.config).read_text(encoding="utf-8"))
     run = lambda *a, **k: fly(*a, dry=args.dry_run, org=args.org, **k)
@@ -63,41 +72,50 @@ def main():
     tokens = json.loads(token_file.read_text()) if token_file.exists() else {
         "owner": secrets.token_urlsafe(24), "universe": secrets.token_urlsafe(24)}
     token_file.write_text(json.dumps(tokens))
+    SECRETS.extend(tokens.values())
     package = bundle()
 
     # universe-a first: install, serve, seal, checkpoint; universe-b is literally a fork of it
-    run("create", A, "--skip-console", check=False)
+    run("create", A, "--skip-console", "--label", "cv-universe", *SIZE, check=False)
+    seal = Path(tempfile.gettempdir()) / "sealed.json"
+    seal.write_text(json.dumps(SEALED))
+    run("network-policy", "set", "-s", A, "--file", str(seal), "--yes")  # before the fork, so B inherits it
     install(A, package, run)
-    serve(A, "yourcall.sandbox serve", {"YC_UNIVERSE_TOKEN": tokens["universe"]}, run)
+    serve(A, "castingvote.sandbox serve", {"CV_UNIVERSE_TOKEN": tokens["universe"]}, run)
     run("checkpoint", "create", "-s", A, "--comment", "clean")
     run("fork", A, "--name", B, check=False)
+    run("network-policy", "set", "-s", B, "--file", str(seal), "--yes")
     install(B, package, run)
-    serve(B, "yourcall.sandbox serve", {"YC_UNIVERSE_TOKEN": tokens["universe"]}, run)
+    serve(B, "castingvote.sandbox serve", {"CV_UNIVERSE_TOKEN": tokens["universe"]}, run)
 
-    run("create", CONTROLLER, "--skip-console", "--label", "yc-controller", check=False)  # connectors are granted by label
+    run("create", CONTROLLER, "--skip-console", "--label", "yc-controller", *SIZE, check=False)  # connector label
+    run("grants", "create", "cv-universes", "--service", "http", "--source-label", "yc-controller",
+        "--target-label", "cv-universe", check=False)
     install(CONTROLLER, package, run)
-    env = {"YC_DATA": f"{HOME}/data", "YC_OWNER_TOKEN": tokens["owner"], "YC_UNIVERSE_TOKEN": tokens["universe"],
-           "YC_UNIVERSE_A": f"http://http--{A}--default.sprite.internal",
-           "YC_UNIVERSE_B": f"http://http--{B}--default.sprite.internal",
-           "YC_LLM": config["llm_provider"], "YC_BASE_URL": config["llm_url"], "YC_MODEL": config["llm_model"],
-           "YC_GITHUB_REPO": config["github_repo"], "YC_GITHUB_URL": config["github_url"], "YC_COMMENT": "1"}
-    for key, name in (("box_url", "YC_BOX_URL"), ("box_policy_file", "YC_BOX_POLICY_FILE"),
-                      ("box_folder", "YC_BOX_FOLDER"), ("public_url", "YC_PUBLIC_URL")):
+    env = {"CV_DATA": f"{HOME}/data", "CV_OWNER_TOKEN": tokens["owner"], "CV_UNIVERSE_TOKEN": tokens["universe"],
+           "CV_UNIVERSE_A": f"http://http--{A}--default.sprite.internal",
+           "CV_UNIVERSE_B": f"http://http--{B}--default.sprite.internal",
+           "CV_LLM": config["llm_provider"], "CV_BASE_URL": config["llm_url"], "CV_MODEL": config["llm_model"],
+           "CV_GITHUB_REPO": config["github_repo"], "CV_GITHUB_URL": config["github_url"], "CV_COMMENT": "1"}
+    found = re.search(r"https://\S+", run("url", CONTROLLER))
+    if found:
+        env["CV_PUBLIC_URL"] = found.group()
+    for key, name in (("box_url", "CV_BOX_URL"), ("box_policy_file", "CV_BOX_POLICY_FILE"),
+                      ("box_folder", "CV_BOX_FOLDER")):
         if config.get(key):
             env[name] = config[key]
-    serve(CONTROLLER, "yourcall.web", env, run)
+    if config.get("show_repo"):  # visitors see the watched repository's timeline, read-only
+        env["CV_SHOW_REPO"] = "1"
+    serve(CONTROLLER, "castingvote.web", env, run)
     settings = " ".join(f"{k}={shlex.quote(str(v))}" for k, v in env.items())
     run("automations", "create", CONTROLLER, "watch-repo", "--cron", "*/30 * * * *", "--timezone", "UTC", "--exec",
         "--after", "sleep_if_woken", "--timeout", "10m", "--",
-        "/bin/sh", "-c", f"cd {HOME} && env {settings} python3 -m yourcall.agent", check=False)
+        "/bin/sh", "-c", f"cd {HOME} && env {settings} python3 -m castingvote.agent", check=False)
     for sprite in (CONTROLLER, A, B):
-        run("spend-limit", "set", sprite, "1.5", check=False)
-    run("config", "update", CONTROLLER, "--url-auth", "public")
-    print("\nDone by hand in the dashboard (check each):")
-    print(f"  1. Grant the GitHub, Box and model connectors to '{CONTROLLER}' only.")
-    print(f"  2. Let '{CONTROLLER}' reach service http on {A} and {B} (internal network grant).")
-    print(f"  3. Block all outbound traffic on {A} and {B} (egress policy).")
-    print(f"Owner link: https://<controller url>/#owner=<owner token in {token_file.name}>")
+        run("spend-limit", "set", "-s", sprite, "1.5")
+    run("config", "update", CONTROLLER, "--url-auth", "public" if args.public else "sprite")
+    print("\nIn the dashboard: grant the GitHub, Box and model connectors to the label yc-controller only.")
+    print(f"Owner link: {env.get('CV_PUBLIC_URL', '<url>')}/#owner=<owner token in {token_file.name}>")
 
 
 if __name__ == "__main__":

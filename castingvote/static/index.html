@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Your Call: the decision your coding agent made for you</title>
+<title>Casting Vote: the decision your coding agent made for you</title>
 <link rel="icon" href="data:,">
 <style>
 :root{--paper:#f3ede0;--card:#fffdf7;--ink:#1b1612;--soft:#6d6259;--line:#d8ccb8;--a:#b4461f;--b:#13665c;--hot:#d92d20;--good:#1d7a3e;
@@ -30,7 +30,7 @@ button.big{font:700 20px var(--serif);padding:15px 30px;background:var(--ink);co
 .world{background:var(--card);border:2px solid var(--ink);border-radius:16px;padding:14px 16px 18px;box-shadow:6px 6px 0 var(--c)}
 .world h3{margin:0;font:700 19px var(--serif);color:var(--c)}
 .world .does{margin:0 0 6px;font-size:14px;color:var(--soft);min-height:2.9em}
-.zone{border-top:1px dashed var(--line);padding:8px 0 2px}
+.zone{border-top:1px dashed var(--line);padding:8px 0 2px}.ran{margin:10px 0 0;font:11px var(--mono);color:var(--soft);overflow-wrap:anywhere}
 .zone>span{display:block;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--soft);margin-bottom:6px}
 .items{display:flex;gap:8px;flex-wrap:wrap;min-height:46px;align-items:center}
 .tag{display:flex;gap:8px;align-items:center;border:1.5px solid var(--ink);border-radius:10px;padding:6px 11px;background:var(--paper);font-weight:600}
@@ -46,7 +46,7 @@ button.big{font:700 20px var(--serif);padding:15px 30px;background:var(--ink);co
 .chips button{padding:5px 15px;box-shadow:none}
 .pass{color:var(--good);font-weight:700}.fail{color:var(--hot);font-weight:700}
 .commit{display:grid;grid-template-columns:1fr auto;gap:6px 14px;border-top:1px dashed var(--line);padding:11px 0}
-.commit code{font:600 14px var(--mono)}
+.commit code{font:600 14px var(--mono)}.used{font:11px var(--mono);color:var(--soft);margin:4px 0}#pulse a,.story a{color:inherit}@media(max-width:700px){#mode{display:none}}
 pre{background:#1b1612;color:#f3ede0;border-radius:10px;padding:13px;overflow:auto;font:12.5px/1.55 var(--mono);max-height:360px}
 details{margin:8px 0}summary{cursor:pointer;font-weight:600}
 select{border:1.5px solid var(--ink);border-radius:8px;background:var(--card);padding:5px 8px}
@@ -58,7 +58,8 @@ footer{font-size:13px;color:var(--soft);margin-top:30px}
 </head>
 <body>
 <main>
-  <header><b>YOUR CALL · checks code written by AI agents</b><span id="mode">The two versions were found earlier by the agent. Every move you make runs both, live.</span></header>
+  <header><b>CASTING VOTE · checks code written by AI agents</b><span id="mode">The two versions were found earlier by the agent. Every move you make runs both, live.</span></header>
+  <p id="pulse" class="story" style="margin:10px 0 0" hidden></p>
   <nav class="row chips" id="examples" aria-label="Examples" style="margin-top:18px"></nav>
   <h1 id="hook">Waking up…</h1>
   <p class="sub" id="sub"></p>
@@ -70,7 +71,7 @@ footer{font-size:13px;color:var(--soft);margin-top:30px}
   <div class="worlds" id="worlds"></div>
 
   <section class="panel" id="call" hidden>
-    <h2>Your call</h2>
+    <h2>Your casting vote</h2>
     <p>Which did you mean? Your answer becomes a test.</p>
     <div class="row" id="choices"></div>
     <div id="verdict" aria-live="polite"></div>
@@ -81,6 +82,7 @@ footer{font-size:13px;color:var(--soft);margin-top:30px}
       <div class="row" id="moves" style="margin-top:10px"></div></details>
     <details><summary>How do I know this is real?</summary><div id="proof"></div></details>
   </section>
+  <section class="panel" id="timeline" hidden><h2>What it did on its own</h2><p class="story" id="watching"></p><div id="entries"></div></section>
   <details id="unseen" class="panel"><summary>18 changes it had never seen: where it asked, and where it kept quiet</summary><nav class="row chips" id="unseenList" style="margin-top:10px"></nav></details>
   <footer>The model only proposes a second version. Plain code has to find moves where the two behave differently, or you never hear about it.</footer>
 </main>
@@ -128,13 +130,14 @@ function zone(key, value, other) {
   } else html = item(String(value ?? "nothing"), diff);
   return '<div class="zone"><span>' + esc(key) + '</span><div class="items">' + html + "</div></div>";
 }
-function draw(pair) {
+function draw(pair, ran) {
   const old = {};
   document.querySelectorAll("[data-w]").forEach(w => w.querySelectorAll("[data-k]").forEach(e => old[w.dataset.w + e.dataset.k] = e.getBoundingClientRect()));
   const names = [["What the agent built", q.built, "--a"], [q.rule ? "What your rule says" : "Another reasonable reading", q.rival, "--b"]];
   $("worlds").innerHTML = pair.map((w, i) => '<article class="world" data-w="' + i + '" style="--c:var(' + names[i][2] + ')"><h3>' + names[i][0] +
     '</h3><p class="does">' + esc(names[i][1]) + "</p>" + Object.keys(w.state).map(k => zone(k, w.state[k], pair[1 - i].state[k])).join("") +
-    (w.status === "rejected" ? '<p class="fail">That last move was refused.</p>' : "") + "</article>").join("");
+    (w.status === "rejected" ? '<p class="fail">That last move was refused.</p>' : "") +
+    '<p class="ran">' + (ran[i].sprite ? "ran on Sprite " + esc(ran[i].sprite) : "ran here") + " · " + ran[i].ms + " ms</p></article>").join("");
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   document.querySelectorAll("[data-w]").forEach(w => w.querySelectorAll("[data-k]").forEach(e => {
     const was = old[w.dataset.w + e.dataset.k], now = e.getBoundingClientRect();
@@ -146,11 +149,11 @@ function draw(pair) {
 /* show: how many of the moves have happened */
 async function show(show) {
   const ticket = ++seen;
-  const {trace} = await api("/api/run", {case:c.id, q:qi, moves:moves.slice(0, show)});
+  const {trace, ran} = await api("/api/run", {case:c.id, q:qi, moves:moves.slice(0, show)});
   if (ticket !== seen) return;
   $("verdict").innerHTML = "";
   const last = trace[trace.length - 1].worlds;
-  draw(last);
+  draw(last, ran);
   const split = JSON.stringify(last[0]) !== JSON.stringify(last[1]);
   const fired = show === moves.length;
   if (!fired) say("idle", "Both versions passed the same tests. So far they look identical.");
@@ -182,7 +185,7 @@ function pick(i) {
   qi = i; q = c.questions[i]; moves = structuredClone(q.sequence);
   $("question").textContent = q.rule ? "You already wrote this down, so there is nothing to ask. Your code breaks it: “" + q.rule + "”" : q.question;
   $("calls").innerHTML = c.questions.length > 1 ? c.questions.map((x, n) => '<button aria-pressed="' + (n === i) + '" data-n="' + n + '">' + (x.rule ? "If it is written down" : "Decision " + (n + 1)) + "</button>").join("") : "";
-  $("call").querySelector("h2").textContent = q.rule ? "Already decided" : "Your call";
+  $("call").querySelector("h2").textContent = q.rule ? "Already decided" : "Your casting vote";
   $("call").querySelector("p").textContent = q.rule ? "Turn your written rule into a test, so no later change breaks it quietly." : "Which did you mean? Your answer becomes a test.";
   $("calls").querySelectorAll("button").forEach(b => b.onclick = () => pick(+b.dataset.n));
   $("verdict").innerHTML = "";
@@ -217,7 +220,7 @@ async function choose(choice) {
     $("l" + b.dataset.l).innerHTML = (undone
       ? '<div class="banner split">Stopped. This brings back what you turned down.</div>'
       : x.failures.length ? '<div class="banner">Worth a look: the same moves in another order now end differently.</div>'
-      : '<div class="banner same">Your call still holds, so you are not interrupted.</div>') + "<details><summary>The change</summary><pre>" + esc(x.diff) + "</pre></details>";
+      : '<div class="banner same">Your vote still holds, so you are not interrupted.</div>') + "<details><summary>The change</summary><pre>" + esc(x.diff) + "</pre></details>";
   });
 }
 
@@ -234,10 +237,28 @@ function playground() {
   $("reset").onclick = () => { moves = []; controls(); show(0).catch(oops); };
 }
 
+const headline = {asked: "Asked you", rule: "Caught a broken rule", stopped: "Stopped it", quiet: "Stayed quiet", vote: "You voted"};
+
+async function timeline() {
+  const {repo, entries} = await api("/api/log", null, () => {});
+  $("timeline").hidden = $("pulse").hidden = !entries.length;
+  if (!entries.length) return;
+  const commits = entries.filter(e => e.kind !== "vote"), stopped = commits.filter(e => e.kind === "stopped").length;
+  $("pulse").innerHTML = '<a href="#timeline">● Watching a repository on its own: ' + commits.length + " commits checked, " + stopped + " stopped ↓</a>";
+  $("watching").innerHTML = "A schedule wakes it, it reads new commits in " + (repo ? '<a href="https://github.com/' + esc(repo) + '">' + esc(repo) + "</a>" : "the repository") + ", and answers on the commit.";
+  $("entries").innerHTML = entries.map(e => {
+    const live = e.kind !== "vote" && cases.find(x => x.id === e.sha && x.questions.length);
+    const said = e.said.map(t => "<div>" + esc(t.replace(/\*\*/g, "").replace(/\n+https?:\S+$/, "")).replace(/\n+/g, "<br>") + "</div>").join("");
+    return '<div class="commit"><div><code>' + (e.kind === "vote" ? "your vote" : esc(e.sha)) + "</code> " + esc(e.title) + '<br><span class="' + (e.kind === "stopped" ? "fail" : "story") + '">' + headline[e.kind] + "</span>" +
+      '</div><span class="story">' + new Date(e.at * 1000).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) + '</span><div style="grid-column:1/-1">' + (said || "Nothing to ask.") + '<div class="used">' + (e.used || []).map(esc).join(" → ") + "</div>" +
+      (live ? '<a href="?case=' + esc(e.sha) + '">Run this decision yourself</a>' : "") + "</div></div>";
+  }).join("");
+}
+
 function open(id) {
   c = cases.find(x => x.id === id) || cases[0];
   const chip = x => '<button data-e="' + esc(x.id) + '" aria-pressed="' + (x === c) + '">' + (x.meta.group ? (x.questions.length ? "● " : "○ ") : "") + esc(x.meta.title) + "</button>";
-  $("examples").innerHTML = cases.filter(x => !x.meta.group).map(chip).join("");
+  $("examples").innerHTML = cases.filter(x => !x.meta.group && (!x.meta.live || x === c)).map(chip).join("");
   $("unseenList").innerHTML = cases.filter(x => x.meta.group).map(chip).join("") + '<p class="story" style="width:100%">● asked you something · ○ stayed quiet</p>';
   $("unseen").hidden = !cases.some(x => x.meta.group);
   document.querySelectorAll("[data-e]").forEach(b => b.onclick = () => { history.replaceState(null, "", "?case=" + b.dataset.e); open(b.dataset.e); });
@@ -261,6 +282,7 @@ function open(id) {
 api("/api/cases").then(all => {
   cases = all.sort((a, b) => (a.id === "dinner" ? -1 : b.id === "dinner" ? 1 : a.id.localeCompare(b.id)));
   open(new URLSearchParams(location.search).get("case"));
+  return timeline();
 }).catch(oops);
 </script>
 </body>
