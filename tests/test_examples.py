@@ -19,6 +19,7 @@ class CaughtExample(unittest.TestCase):
             self.assertEqual(engine.run_tests(engine.load(src), read("saved_test.py")), [])
         trace = engine.replay((engine.load(before), engine.load(after)), q["sequence"])
         self.assertEqual(json.loads(json.dumps(trace)), q["trace"])
+        self.assertEqual(json.loads(read("recorded.json"))["actions"], engine.load(before).ACTIONS)  # no Sprite needed to list
         held, jumped = (world["state"] for world in trace[-1]["worlds"])
         self.assertEqual(held["waiting"], ["Ben (party of 2)", "Cy (party of 1)"])
         self.assertEqual(jumped["offered a table"], ["Ana (party of 1)", "Cy (party of 1)"])

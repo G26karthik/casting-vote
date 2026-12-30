@@ -24,7 +24,7 @@ button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
 button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #2f6fed;outline-offset:3px}
 button:disabled{opacity:.45;cursor:default;transform:none}
 button.big{font:700 20px var(--serif);padding:15px 30px;background:var(--ink);color:var(--paper);box-shadow:4px 4px 0 var(--a)}
-.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}[hidden]{display:none!important}
 .story{color:var(--soft);margin:0 0 12px}
 .worlds{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:14px 0}
 .world{background:var(--card);border:2px solid var(--ink);border-radius:16px;padding:14px 16px 18px;box-shadow:6px 6px 0 var(--c)}
@@ -58,16 +58,16 @@ footer{font-size:13px;color:var(--soft);margin-top:30px}
 </head>
 <body>
 <main>
-  <header><b>CASTING VOTE · checks code written by AI agents</b><span id="mode">The two versions were found earlier by the agent. Every move you make runs both, live, each on its own sealed Fly Sprite.</span></header>
+  <header><b>CASTING VOTE · checks code written by AI agents</b><span id="mode">The two versions were found earlier by the agent. Every move you make runs both, live.</span></header>
   <p id="pulse" class="story" style="margin:10px 0 0" hidden></p>
   <h1 id="hook">Waking up…</h1>
   <p class="sub" id="sub"></p>
-  <h2 id="question" style="margin-top:14px"></h2>
+  <div class="row chips" id="box" style="margin-top:14px" hidden></div>
+  <h2 id="question" style="margin-top:8px"></h2>
   <p class="story" id="story"></p>
   <div class="row" id="controls"></div>
   <div class="banner idle" id="banner" role="status" aria-live="polite">Both versions passed the same tests.</div>
   <div class="worlds" id="worlds"></div>
-  <div class="row chips" id="box" hidden></div>
 
   <section class="panel" id="call" hidden>
     <h2>Your casting vote</h2>
@@ -170,6 +170,7 @@ async function show(show) {
   }
   const {trace, ran} = reply;
   if (ticket !== seen) return;
+  if (ran[0].sprite) $("mode").textContent = "The two versions were found earlier. Every move runs both, live, each on its own sealed Fly Sprite.";
   $("verdict").innerHTML = "";
   const last = trace[trace.length - 1].worlds;
   draw(last, ran);
@@ -209,10 +210,10 @@ function boxSwitch() {
   const silent = told < 0 ? -1 : c.questions.findIndex(x => !x.rule && JSON.stringify(x.sequence) === JSON.stringify(c.questions[told].sequence));
   $("box").hidden = silent < 0 || (qi !== told && qi !== silent);
   if ($("box").hidden) return;
-  $("box").innerHTML = '<span class="story" style="margin:0">My house rules file in Box:</span>' +
-    [[silent, "says nothing about it → asks me"], [told, "says “" + c.questions[told].rule.split(":")[0] + "” → no question"]]
+  $("box").innerHTML = '<span class="story" style="margin:0">Two recorded runs. My Box rules file:</span>' +
+    [[silent, "without the line"], [told, "with “" + c.questions[told].rule.split(":")[0] + "”"]]
       .map(([n, text]) => '<button aria-pressed="' + (n === qi) + '" data-n="' + n + '">' + esc(text) + "</button>").join("");
-  $("box").querySelectorAll("button").forEach(b => b.onclick = () => { pick(+b.dataset.n); $("question").scrollIntoView({block: "start"}); });
+  $("box").querySelectorAll("button").forEach(b => b.onclick = () => { pick(+b.dataset.n); $("box").scrollIntoView({block: "start"}); });
 }
 
 function pick(i) {

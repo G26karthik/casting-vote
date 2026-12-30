@@ -214,5 +214,24 @@
  "defects": [],
  "discarded": [],
  "harness": "",
- "seconds": 0
+ "seconds": 0,
+ "actions": {
+  "join": {
+   "name": [
+    "Ana",
+    "Ben",
+    "Cy"
+   ],
+   "size": [
+    1,
+    2
+   ]
+  },
+  "cancel": {
+   "seats": [
+    1,
+    2
+   ]
+  }
+ }
 }

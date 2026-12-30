@@ -13,7 +13,7 @@ decision itself.
 
 It runs after a push. It warns; it does not block a merge.
 
-One catch from its own history: after I voted to hold seats for the first party in line, commit `2f005ae` let a
+One catch on the demo repository, where I stage the commits a coding agent might push: after I voted to hold seats for the first party in line, commit `2f005ae` let a
 smaller party jump the queue while my saved test stayed green. The second look flagged it. The page shows both versions
 side by side under "The commit my saved test missed".
 
@@ -49,8 +49,9 @@ The page shows the history under "What it did on its own".
 My rules and my decisions have to outlive any one commit, and I have to be able to read them without this tool.
 
 - **Rules go in.** A policy file in Box is read on every new commit. When it already answers the point, there is no
-  question: the commit is reported as breaking my sentence. The page shows the same change with and without that line.
-- **Decisions come out.** Each vote is a runnable test, filed in a Box folder, next to the rules it came from.
+  question: the commit is reported as breaking my sentence. The page shows two recorded runs of one change, with and
+  without that line.
+- **Decisions come out.** Each vote is a runnable test, filed in Box.
 - **No Box token on the machine.** The Fly connector adds it. The two machines that run code cannot reach Box at all.
 
 ## Where Fly comes in
