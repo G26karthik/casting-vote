@@ -1,0 +1,1 @@
+- The whole jar is paid out; no money is left over or invented.

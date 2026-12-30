@@ -2,7 +2,7 @@
 import time
 from pathlib import Path
 
-from . import sandbox
+from . import harness, sandbox
 from .llm import ask_json
 
 FILES = ("REQUEST.md", "RULES.md", "before.py", "app.py", "test_app.py")
@@ -67,11 +67,11 @@ def apply_edits(src, edits):
     return src
 
 
-def prove(case, decision, remembered=()):
+def prove(case, decision, adapter="", remembered=()):
     """Return the decision with a witness attached, or a reason it was discarded."""
     try:
-        rival_src = apply_edits(case["app.py"], decision["edits"])
-        proof = sandbox.call("prove", {"app": case["app.py"], "rival": rival_src, "test": case["test_app.py"],
+        rival_src = apply_edits(case["app.py"], decision["edits"]) + adapter
+        proof = sandbox.call("prove", {"app": case["app.py"] + adapter, "rival": rival_src, "test": case["test_app.py"],
                                        "remembered": list(remembered)})
     except Exception as e:  # untrusted rival code: any failure discards the candidate, never the run
         return None, f"rival did not run: {e}"
@@ -95,12 +95,17 @@ def quoted(quote, case):
 def discover(folder, log=lambda message: None, remembered=()):
     started, case = time.time(), read_case(folder)
     failures = sandbox.call("tests", {"src": case["app.py"], "test": case["test_app.py"]})
+    adapter = ""
+    if not harness.has_interface(case["app.py"]):
+        log("writing a harness so the module can be driven")
+        adapter = harness.write(case["app.py"], case["test_app.py"])
     log("reading the change")
-    proposal = ask_json(PROPOSE + documents(case, FILES))
+    proposal = ask_json(PROPOSE + documents(case, FILES)
+                        + (f"\n===== harness (appended to app.py at run time; do not edit) =====\n{adapter}" if adapter else ""))
     proven, discarded = [], []
     for decision in proposal.get("decisions", [])[:3]:
         log(f"running both versions: {decision.get('question', '?')}")
-        found, reason = prove(case, decision, remembered)
+        found, reason = prove(case, decision, adapter, remembered)
         if found and any(found["sequence"] == p["sequence"] and found["trace"] == p["trace"] for p in proven):
             found, reason = None, "same difference as an earlier candidate"
         if found:
@@ -131,5 +136,5 @@ def discover(folder, log=lambda message: None, remembered=()):
             else:
                 questions.append(p)
     questions.sort(key=lambda p: -p["matters"])
-    return {"questions": questions, "defects": defects, "discarded": discarded,
+    return {"questions": questions, "defects": defects, "discarded": discarded, "harness": adapter,
             "existing_test_failures": failures, "seconds": round(time.time() - started, 1)}

@@ -1,0 +1,542 @@
+{
+  "questions": [
+    {
+      "question": "When the tips don't divide evenly, should spare cents go to whoever logged hours first, or whoever lost most to rounding?",
+      "built": "Spare cents go to whoever was logged first that shift.",
+      "rival": "Spare cents go to whoever was shortchanged most by rounding down.",
+      "rule": null,
+      "rival_src": "\"\"\"Tip jar for a small cafe. Money is kept in cents.\"\"\"\n\n\nclass TipJar:\n    def __init__(self):\n        self.jar = 0\n        self.hours = {}\n\n    def clock_in(self, name, hours):\n        self.hours[name] = self.hours.get(name, 0) + hours\n\n    def add_tip(self, cents):\n        if cents <= 0:\n            raise ValueError(\"a tip must be positive\")\n        self.jar += cents\n\n    def close(self):\n        total = sum(self.hours.values())\n        if not total:\n            raise ValueError(\"nobody worked\")\n        pay = {name: self.jar * h // total for name, h in self.hours.items()}\n        left = self.jar - sum(pay.values())\n        for name in sorted(pay, key=lambda n: -(self.jar * self.hours[n] % total))[:left]:\n            pay[name] += 1\n        self.jar, self.hours = 0, {}\n        return pay\n\n\n# ---- harness written by Your Call: how it drives and watches this module ----\nACTIONS = {\n    \"log_hours\": {\"name\": [\"Ana\", \"Ben\", \"Cy\"], \"hours\": [0, 1, 3]},\n    \"drop_tip\": {\"cents\": [0, 100, 1000]},\n    \"close_shift\": {},\n}\n\n\ndef setup(db):\n    db.execute(\"CREATE TABLE moves (id INTEGER PRIMARY KEY, kind TEXT, who TEXT, amount INTEGER)\")\n\n\ndef _replay(db):\n    tip_jar = TipJar()\n    last_pay = None\n    for kind, who, amount in db.execute(\"SELECT kind, who, amount FROM moves ORDER BY id\").fetchall():\n        if kind == \"hours\":\n            tip_jar.clock_in(who, amount)\n        elif kind == \"tip\":\n            tip_jar.add_tip(amount)\n        else:\n            last_pay = tip_jar.close()\n    return tip_jar, last_pay\n\n\ndef _record(db, kind, who=None, amount=None):\n    db.execute(\"INSERT INTO moves (kind, who, amount) VALUES (?, ?, ?)\", (kind, who, amount))\n\n\ndef log_hours(db, name, hours):\n    tip_jar, _ = _replay(db)\n    tip_jar.clock_in(name, hours)\n    _record(db, \"hours\", name, hours)\n\n\ndef drop_tip(db, cents):\n    tip_jar, _ = _replay(db)\n    tip_jar.add_tip(cents)\n    _record(db, \"tip\", amount=cents)\n\n\ndef close_shift(db):\n    tip_jar, _ = _replay(db)\n    tip_jar.close()\n    _record(db, \"close\")\n\n\ndef observe(db):\n    tip_jar, last_pay = _replay(db)\n    return {\n        \"money in jar (cents)\": tip_jar.jar,\n        \"hours this shift\": [f\"{who}: {worked}\" for who, worked in tip_jar.hours.items()],\n        \"last payout (cents)\": [f\"{who}: {share}\" for who, share in (last_pay or {}).items()],\n    }\n",
+      "sequence": [
+        [
+          "log_hours",
+          {
+            "name": "Cy",
+            "hours": 1
+          }
+        ],
+        [
+          "log_hours",
+          {
+            "name": "Ana",
+            "hours": 1
+          }
+        ],
+        [
+          "log_hours",
+          {
+            "name": "Ana",
+            "hours": 1
+          }
+        ],
+        [
+          "drop_tip",
+          {
+            "cents": 100
+          }
+        ],
+        [
+          "close_shift",
+          {}
+        ]
+      ],
+      "bounds": {
+        "states": 20004,
+        "depth": 4,
+        "exhaustive": false,
+        "walks": 28
+      },
+      "trace": [
+        {
+          "action": null,
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 0,
+                "hours this shift": [],
+                "last payout (cents)": []
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 0,
+                "hours this shift": [],
+                "last payout (cents)": []
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "log_hours",
+            {
+              "name": "Cy",
+              "hours": 1
+            }
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 0,
+                "hours this shift": [
+                  "Cy: 1"
+                ],
+                "last payout (cents)": []
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 0,
+                "hours this shift": [
+                  "Cy: 1"
+                ],
+                "last payout (cents)": []
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "log_hours",
+            {
+              "name": "Ana",
+              "hours": 1
+            }
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 0,
+                "hours this shift": [
+                  "Cy: 1",
+                  "Ana: 1"
+                ],
+                "last payout (cents)": []
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 0,
+                "hours this shift": [
+                  "Cy: 1",
+                  "Ana: 1"
+                ],
+                "last payout (cents)": []
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "log_hours",
+            {
+              "name": "Ana",
+              "hours": 1
+            }
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 0,
+                "hours this shift": [
+                  "Cy: 1",
+                  "Ana: 2"
+                ],
+                "last payout (cents)": []
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 0,
+                "hours this shift": [
+                  "Cy: 1",
+                  "Ana: 2"
+                ],
+                "last payout (cents)": []
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "drop_tip",
+            {
+              "cents": 100
+            }
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 100,
+                "hours this shift": [
+                  "Cy: 1",
+                  "Ana: 2"
+                ],
+                "last payout (cents)": []
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 100,
+                "hours this shift": [
+                  "Cy: 1",
+                  "Ana: 2"
+                ],
+                "last payout (cents)": []
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "close_shift",
+            {}
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 0,
+                "hours this shift": [],
+                "last payout (cents)": [
+                  "Cy: 34",
+                  "Ana: 66"
+                ]
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 0,
+                "hours this shift": [],
+                "last payout (cents)": [
+                  "Cy: 33",
+                  "Ana: 67"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "headline": "Cy gets 34 cents and Ana 66; favouring the biggest rounding loss would give 33 and 67.",
+      "matters": 2
+    }
+  ],
+  "defects": [
+    {
+      "question": "Should someone logged with zero hours ever receive a leftover cent from the tips?",
+      "built": "A zero-hour person listed first can receive a leftover cent.",
+      "rival": "Only people who actually worked receive any of the tips.",
+      "rule": "split the tip jar between everyone who worked, by hours.",
+      "rival_src": "\"\"\"Tip jar for a small cafe. Money is kept in cents.\"\"\"\n\n\nclass TipJar:\n    def __init__(self):\n        self.jar = 0\n        self.hours = {}\n\n    def clock_in(self, name, hours):\n        self.hours[name] = self.hours.get(name, 0) + hours\n\n    def add_tip(self, cents):\n        if cents <= 0:\n            raise ValueError(\"a tip must be positive\")\n        self.jar += cents\n\n    def close(self):\n        total = sum(self.hours.values())\n        if not total:\n            raise ValueError(\"nobody worked\")\n        pay = {name: self.jar * h // total for name, h in self.hours.items()}\n        left = self.jar - sum(pay.values())\n        for name in [n for n in pay if self.hours[n]][:left]:\n            pay[name] += 1\n        self.jar, self.hours = 0, {}\n        return pay\n\n\n# ---- harness written by Your Call: how it drives and watches this module ----\nACTIONS = {\n    \"log_hours\": {\"name\": [\"Ana\", \"Ben\", \"Cy\"], \"hours\": [0, 1, 3]},\n    \"drop_tip\": {\"cents\": [0, 100, 1000]},\n    \"close_shift\": {},\n}\n\n\ndef setup(db):\n    db.execute(\"CREATE TABLE moves (id INTEGER PRIMARY KEY, kind TEXT, who TEXT, amount INTEGER)\")\n\n\ndef _replay(db):\n    tip_jar = TipJar()\n    last_pay = None\n    for kind, who, amount in db.execute(\"SELECT kind, who, amount FROM moves ORDER BY id\").fetchall():\n        if kind == \"hours\":\n            tip_jar.clock_in(who, amount)\n        elif kind == \"tip\":\n            tip_jar.add_tip(amount)\n        else:\n            last_pay = tip_jar.close()\n    return tip_jar, last_pay\n\n\ndef _record(db, kind, who=None, amount=None):\n    db.execute(\"INSERT INTO moves (kind, who, amount) VALUES (?, ?, ?)\", (kind, who, amount))\n\n\ndef log_hours(db, name, hours):\n    tip_jar, _ = _replay(db)\n    tip_jar.clock_in(name, hours)\n    _record(db, \"hours\", name, hours)\n\n\ndef drop_tip(db, cents):\n    tip_jar, _ = _replay(db)\n    tip_jar.add_tip(cents)\n    _record(db, \"tip\", amount=cents)\n\n\ndef close_shift(db):\n    tip_jar, _ = _replay(db)\n    tip_jar.close()\n    _record(db, \"close\")\n\n\ndef observe(db):\n    tip_jar, last_pay = _replay(db)\n    return {\n        \"money in jar (cents)\": tip_jar.jar,\n        \"hours this shift\": [f\"{who}: {worked}\" for who, worked in tip_jar.hours.items()],\n        \"last payout (cents)\": [f\"{who}: {share}\" for who, share in (last_pay or {}).items()],\n    }\n",
+      "sequence": [
+        [
+          "log_hours",
+          {
+            "name": "Ana",
+            "hours": 0
+          }
+        ],
+        [
+          "log_hours",
+          {
+            "name": "Ben",
+            "hours": 3
+          }
+        ],
+        [
+          "log_hours",
+          {
+            "name": "Ben",
+            "hours": 3
+          }
+        ],
+        [
+          "log_hours",
+          {
+            "name": "Cy",
+            "hours": 1
+          }
+        ],
+        [
+          "drop_tip",
+          {
+            "cents": 100
+          }
+        ],
+        [
+          "close_shift",
+          {}
+        ]
+      ],
+      "bounds": {
+        "states": 20004,
+        "depth": 4,
+        "exhaustive": false,
+        "walks": 27
+      },
+      "trace": [
+        {
+          "action": null,
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 0,
+                "hours this shift": [],
+                "last payout (cents)": []
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 0,
+                "hours this shift": [],
+                "last payout (cents)": []
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "log_hours",
+            {
+              "name": "Ana",
+              "hours": 0
+            }
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 0,
+                "hours this shift": [
+                  "Ana: 0"
+                ],
+                "last payout (cents)": []
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 0,
+                "hours this shift": [
+                  "Ana: 0"
+                ],
+                "last payout (cents)": []
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "log_hours",
+            {
+              "name": "Ben",
+              "hours": 3
+            }
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 0,
+                "hours this shift": [
+                  "Ana: 0",
+                  "Ben: 3"
+                ],
+                "last payout (cents)": []
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 0,
+                "hours this shift": [
+                  "Ana: 0",
+                  "Ben: 3"
+                ],
+                "last payout (cents)": []
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "log_hours",
+            {
+              "name": "Ben",
+              "hours": 3
+            }
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 0,
+                "hours this shift": [
+                  "Ana: 0",
+                  "Ben: 6"
+                ],
+                "last payout (cents)": []
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 0,
+                "hours this shift": [
+                  "Ana: 0",
+                  "Ben: 6"
+                ],
+                "last payout (cents)": []
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "log_hours",
+            {
+              "name": "Cy",
+              "hours": 1
+            }
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 0,
+                "hours this shift": [
+                  "Ana: 0",
+                  "Ben: 6",
+                  "Cy: 1"
+                ],
+                "last payout (cents)": []
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 0,
+                "hours this shift": [
+                  "Ana: 0",
+                  "Ben: 6",
+                  "Cy: 1"
+                ],
+                "last payout (cents)": []
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "drop_tip",
+            {
+              "cents": 100
+            }
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 100,
+                "hours this shift": [
+                  "Ana: 0",
+                  "Ben: 6",
+                  "Cy: 1"
+                ],
+                "last payout (cents)": []
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 100,
+                "hours this shift": [
+                  "Ana: 0",
+                  "Ben: 6",
+                  "Cy: 1"
+                ],
+                "last payout (cents)": []
+              }
+            }
+          ]
+        },
+        {
+          "action": [
+            "close_shift",
+            {}
+          ],
+          "worlds": [
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 0,
+                "hours this shift": [],
+                "last payout (cents)": [
+                  "Ana: 1",
+                  "Ben: 85",
+                  "Cy: 14"
+                ]
+              }
+            },
+            {
+              "status": "ok",
+              "value": null,
+              "state": {
+                "money in jar (cents)": 0,
+                "hours this shift": [],
+                "last payout (cents)": [
+                  "Ana: 0",
+                  "Ben: 86",
+                  "Cy: 14"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "headline": "Ana gets 1 cent despite logging zero hours; otherwise Ana would get nothing and Ben 86 cents.",
+      "matters": 3
+    }
+  ],
+  "discarded": [],
+  "harness": "\n\n# ---- harness written by Your Call: how it drives and watches this module ----\nACTIONS = {\n    \"log_hours\": {\"name\": [\"Ana\", \"Ben\", \"Cy\"], \"hours\": [0, 1, 3]},\n    \"drop_tip\": {\"cents\": [0, 100, 1000]},\n    \"close_shift\": {},\n}\n\n\ndef setup(db):\n    db.execute(\"CREATE TABLE moves (id INTEGER PRIMARY KEY, kind TEXT, who TEXT, amount INTEGER)\")\n\n\ndef _replay(db):\n    tip_jar = TipJar()\n    last_pay = None\n    for kind, who, amount in db.execute(\"SELECT kind, who, amount FROM moves ORDER BY id\").fetchall():\n        if kind == \"hours\":\n            tip_jar.clock_in(who, amount)\n        elif kind == \"tip\":\n            tip_jar.add_tip(amount)\n        else:\n            last_pay = tip_jar.close()\n    return tip_jar, last_pay\n\n\ndef _record(db, kind, who=None, amount=None):\n    db.execute(\"INSERT INTO moves (kind, who, amount) VALUES (?, ?, ?)\", (kind, who, amount))\n\n\ndef log_hours(db, name, hours):\n    tip_jar, _ = _replay(db)\n    tip_jar.clock_in(name, hours)\n    _record(db, \"hours\", name, hours)\n\n\ndef drop_tip(db, cents):\n    tip_jar, _ = _replay(db)\n    tip_jar.add_tip(cents)\n    _record(db, \"tip\", amount=cents)\n\n\ndef close_shift(db):\n    tip_jar, _ = _replay(db)\n    tip_jar.close()\n    _record(db, \"close\")\n\n\ndef observe(db):\n    tip_jar, last_pay = _replay(db)\n    return {\n        \"money in jar (cents)\": tip_jar.jar,\n        \"hours this shift\": [f\"{who}: {worked}\" for who, worked in tip_jar.hours.items()],\n        \"last payout (cents)\": [f\"{who}: {share}\" for who, share in (last_pay or {}).items()],\n    }\n",
+  "existing_test_failures": [],
+  "seconds": 57.5
+}

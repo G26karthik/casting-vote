@@ -104,7 +104,7 @@ async function api(path, body, wait = () => say("idle", "Waking the two computer
 const say = (kind, text) => { $("banner").className = "banner " + kind; $("banner").textContent = text; };
 const oops = e => say("idle", "That did not work: " + e.message + ". Press the button again.");
 
-const label = ([action, params]) => (c.meta.labels?.[action] || [action.replace(/_/g, " "), Object.values(params).join(", ")].filter(Boolean).join(": "))
+const label = ([action, params]) => (c.meta.labels?.[action] || [action.replace(/^act_/, "").replace(/_/g, " "), Object.values(params).join(", ")].filter(Boolean).join(": "))
   .replace(/\{(\w+)\}/g, (_, k) => params[k]);
 
 const person = '<svg viewBox="0 0 16 22" aria-hidden="true"><circle cx="8" cy="5" r="4.4" fill="currentColor"/><path d="M0 22c0-7 3.5-10.5 8-10.5S16 15 16 22Z" fill="currentColor"/></svg>';
@@ -189,6 +189,7 @@ function pick(i) {
   $("proof").innerHTML = "<p><b>The request:</b> " + esc(c.request) + "</p><p><b>Written rules:</b></p><pre>" + esc(c.rules) +
     "</pre><p><b>The only difference between the two versions:</b></p><pre>" + esc(q.diff) + "</pre><p>Shortest difference found: " + q.sequence.length +
     " moves, after checking " + q.bounds.states + " distinct states. Discovery took " + c.seconds + " s.</p>" +
+    (c.harness ? "<details><summary>The harness it wrote to drive this code</summary><pre>" + esc(c.harness) + "</pre></details>" : "") +
     (c.discarded.length ? "<p><b>Considered and not asked:</b></p><ul>" + c.discarded.map(d => "<li>" + esc(d.question) + " <i>(" + esc(d.why) + ")</i></li>").join("") + "</ul>" : "");
   controls(); show(moves.length - 1).catch(oops);
 }
@@ -216,7 +217,7 @@ async function choose(choice) {
 function playground() {
   $("moves").innerHTML = Object.entries(c.actions).map(([a, params]) => '<span class="move row" data-a="' + esc(a) + '">' +
     Object.entries(params).map(([k, vs]) => "<label>" + esc(k) + ' <select data-p="' + esc(k) + '">' + vs.map((v, i) => "<option value=" + i + ">" + esc(v) + "</option>").join("") + "</select></label>").join("") +
-    "<button>" + esc(a) + "</button></span>").join("") + '<button id="reset">Start over</button>';
+    "<button>" + esc(a.replace(/^act_/, "").replace(/_/g, " ")) + "</button></span>").join("") + '<button id="reset">Start over</button>';
   $("moves").querySelectorAll("[data-a] button").forEach(b => b.onclick = () => {
     const box = b.parentElement, a = box.dataset.a;
     const params = Object.fromEntries([...box.querySelectorAll("select")].map(s => [s.dataset.p, c.actions[a][s.dataset.p][+s.value]]));

@@ -42,11 +42,17 @@ def actions_of(src):
     return sandbox.call("actions", {"src": src})
 
 
+def driven(c):
+    """The delivered module plus the harness the agent wrote for it, if it needed one."""
+    return c["case"]["app.py"] + c["recorded"].get("harness", "")
+
+
 def public_case(cid, c):
-    return {"id": cid, "meta": c["meta"], "request": c["case"]["REQUEST.md"], "rules": c["case"]["RULES.md"],
-            "actions": actions_of(c["case"]["app.py"]), "seconds": c["recorded"]["seconds"],
+    return {"harness": c["recorded"].get("harness", ""),
+            "id": cid, "meta": c["meta"], "request": c["case"]["REQUEST.md"], "rules": c["case"]["RULES.md"],
+            "actions": actions_of(driven(c)), "seconds": c["recorded"]["seconds"],
             "questions": [{**{k: q[k] for k in ("question", "headline", "built", "rival", "sequence", "bounds")}, "rule": q.get("rule"),
-                           "diff": diff(c["case"]["app.py"], q["rival_src"])} for q in c["recorded"]["questions"]],
+                           "diff": diff(driven(c), q["rival_src"])} for q in c["recorded"]["questions"]],
             "discarded": c["recorded"]["discarded"]}
 
 
@@ -75,7 +81,7 @@ def lookup(body, owner):
     if q < 0:
         raise ValueError("no such question")
     question = c["recorded"]["questions"][q]
-    built_src = c["case"]["app.py"]
+    built_src = driven(c)
     moves = checked_moves(actions_of(built_src), body.get("moves", question["sequence"]))
     return c, question, built_src, moves
 
@@ -98,7 +104,8 @@ def decide(body, owner):
     decision = f"{question['question']} -> {(question['built'], question['rival'])[chosen]}"
     with ThreadPoolExecutor(5) as pool:
         again = list(pool.map(lambda order: run_both(built_src, question["rival_src"], order), engine.orderings(moves)))
-    code = engine.TEST_HEADER + "\n\n" + engine.make_test(slug(question["question"]), decision, trace, chosen, again)
+    code = engine.test_file(engine.make_test(slug(question["question"]), decision, trace, chosen, again),
+                            c["recorded"].get("harness", ""))
     sources = (built_src, question["rival_src"])
     changes = c["meta"].get("later", [])
     texts = [(c["folder"] / "later" / x["file"]).read_text(encoding="utf-8") for x in changes]

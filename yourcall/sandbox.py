@@ -34,7 +34,8 @@ def op_prove(p):
     built, rival = engine.load(p["app"]), engine.load(p["rival"])
     if rival.ACTIONS != built.ACTIONS:
         return {"reason": "rival changed the actions"}
-    if failures := engine.run_tests(rival, p["test"]):
+    broken = {f.split(":", 1)[0] for f in engine.run_tests(built, p["test"])}
+    if failures := [f for f in engine.run_tests(rival, p["test"]) if f.split(":", 1)[0] not in broken]:
         return {"reason": "rival fails the existing tests: " + failures[0]}
     # A promise that separates the two versions means this point is settled (and if broken, is reported as broken).
     if any(bool(engine.run_tests(built, t)) != bool(engine.run_tests(rival, t)) for t in p.get("remembered", [])):

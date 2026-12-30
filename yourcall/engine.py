@@ -1,5 +1,5 @@
 """The deterministic half: the model only proposes a rival; this file proves (or fails to prove) a difference."""
-import ast, itertools, json, random, sqlite3, sys, types
+import ast, itertools, json, random, sqlite3, sys, types, unittest
 
 ALLOWED_IMPORTS = {"sqlite3", "json", "math", "re", "datetime", "collections", "itertools", "functools",
                    "heapq", "bisect", "dataclasses", "enum", "typing", "string", "operator"}
@@ -160,6 +160,10 @@ def run_tests(app_mod, test_src):
                     fn()
                 except Exception as e:
                     failures.append(f"{name}: {type(e).__name__}: {e}")
+            elif isinstance(fn, type) and issubclass(fn, unittest.TestCase):
+                result = unittest.TestResult()
+                unittest.defaultTestLoader.loadTestsFromTestCase(fn).run(result)
+                failures += [f"{t.id()}: {err.strip().splitlines()[-1]}" for t, err in result.failures + result.errors]
     finally:
         if previous is None:
             sys.modules.pop("app", None)
@@ -200,6 +204,12 @@ def orderings(sequence, limit=5):
             if len(found) == limit:
                 break
     return found
+
+
+def test_file(body, harness=""):
+    """A self-contained test module; the harness travels inside it, so it runs against any later version of app.py."""
+    carried = f"\nHARNESS = {harness!r}\nexec(compile(HARNESS, 'harness', 'exec'), app.__dict__)\n" if harness else ""
+    return TEST_HEADER + carried + "\n\n" + body
 
 
 def make_test(name, decision, trace, chosen, reorderings=()):
