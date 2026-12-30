@@ -242,6 +242,15 @@ class SecondLookInTheAgent(Watched):
         self.assertIn("brings back", self.posted[0])
         self.assertIn("join(name='Ana', size=2)", self.posted[0])
 
+    def test_a_broken_call_is_the_only_interruption(self):
+        self.run_with([{"test_a.py": {"verdict": "reversed", "moves": QUESTIONS[0]["sequence"], "now": "Ben is seated."}}])
+        self.posted.clear()
+        (web.DATA / "agent.json").unlink()
+        with mock.patch.object(agent, "recheck", return_value={"test_a.py": {"verdict": "reversed", "moves": None, "now": "x"}}):
+            self.poll(1, found(questions=[ITEM]))
+        self.assertEqual(len(self.posted), 1)
+        self.assertNotIn("casting vote", self.posted[0])
+
     def test_a_moved_example_that_the_second_look_clears_is_not_posted(self):
         (web.DATA / "decisions" / "test_a.py").write_text(saved(1).replace("assert outcome(MOVES) ==", "assert None ==", 1),
                                                           encoding="utf-8")

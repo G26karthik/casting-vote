@@ -145,7 +145,7 @@ def review(commit, config, last_try=False):
         (folder / "recorded.json").write_text(json.dumps(result), encoding="utf-8")
     for d in result["defects"]:
         urls.append(comment(sha, f"**This breaks a written rule:** {d['rule']}\n\n{d['headline']}\n\n{link}?case={short}".rstrip(), said))
-    if result["questions"]:
+    if result["questions"] and not calls["reversed"]:  # one interruption at a time: a broken call comes first
         q = result["questions"][0]
         urls.append(comment(sha, f"**Your casting vote:** {q['question']}\n\n{q['headline']}\n\n{link}?case={short}".rstrip(), said))
     unfinished = bool(errors and not sure)  # nothing to show, and something went unexamined: ask again
