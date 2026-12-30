@@ -38,7 +38,11 @@ def op_prove(p):
     if failures := [f for f in engine.run_tests(rival, p["test"]) if f.split(":", 1)[0] not in broken]:
         return {"reason": "rival fails the existing tests: " + failures[0]}
     # A promise that separates the two versions means this point is settled (and if broken, is reported as broken).
-    if any(bool(engine.run_tests(built, t)) != bool(engine.run_tests(rival, t)) for t in p.get("remembered", [])):
+    # Only the example the owner actually judged counts here, not its reorderings.
+    def undone(mod, test):
+        return any("_order" not in f.split(":", 1)[0] for f in engine.run_tests(mod, test))
+
+    if any(undone(built, t) != undone(rival, t) for t in p.get("remembered", [])):
         return {"reason": "you already decided this"}
     sequence, bounds = engine.find_difference(built, rival)
     if sequence is None:
@@ -47,6 +51,21 @@ def op_prove(p):
 
 
 OPS = {"actions": op_actions, "world": op_world, "tests": op_tests, "prove": op_prove}
+
+
+def seal():
+    """Second fence, below the source check: once code under test can run, the interpreter refuses to write files,
+    open a database on disk, start programs or use the network, however the code got hold of the function."""
+    def refuse(event, args):
+        writing = event == "open" and (any(c in str(args[1]) for c in "wax+") or
+                                       (isinstance(args[2], int) and args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT)))
+        disk_db = event == "sqlite3.connect" and str(args[0]) != ":memory:"
+        outside = (event.startswith(("os.", "subprocess.", "socket.", "shutil.", "ctypes.", "winreg.", "pty."))
+                   and event not in ("os.listdir", "os.scandir"))
+        if writing or disk_db or outside or event == "sqlite3.load_extension":
+            raise PermissionError(f"blocked in the sandbox: {event}")
+
+    sys.addaudithook(refuse)
 
 
 def run_child(op, payload):
@@ -108,5 +127,8 @@ if __name__ == "__main__":
         ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", 8080))), Universe).serve_forever()
     else:
         real_stdout, sys.stdout = sys.stdout, sys.stderr  # prints inside the code under test never corrupt the reply
-        reply = OPS[sys.argv[1]](json.load(sys.stdin))
+        sys.dont_write_bytecode = True
+        request = json.load(sys.stdin)
+        seal()
+        reply = OPS[sys.argv[1]](request)
         real_stdout.write(json.dumps(reply))

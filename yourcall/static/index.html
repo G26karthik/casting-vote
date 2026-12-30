@@ -58,9 +58,8 @@ footer{font-size:13px;color:var(--soft);margin-top:30px}
 </head>
 <body>
 <main>
-  <header><b>YOUR CALL</b><span id="mode">The two versions were found earlier by the agent. Every move you make runs both, live.</span></header>
+  <header><b>YOUR CALL · checks code written by AI agents</b><span id="mode">The two versions were found earlier by the agent. Every move you make runs both, live.</span></header>
   <nav class="row chips" id="examples" aria-label="Examples" style="margin-top:18px"></nav>
-  <details id="unseen"><summary>18 changes it had never seen: where it asked, and where it kept quiet</summary><nav class="row chips" id="unseenList" style="margin-top:10px"></nav></details>
   <h1 id="hook">Waking up…</h1>
   <p class="sub" id="sub"></p>
   <nav class="row chips" id="calls" aria-label="Decisions waiting for you"></nav>
@@ -82,6 +81,7 @@ footer{font-size:13px;color:var(--soft);margin-top:30px}
       <div class="row" id="moves" style="margin-top:10px"></div></details>
     <details><summary>How do I know this is real?</summary><div id="proof"></div></details>
   </section>
+  <details id="unseen" class="panel"><summary>18 changes it had never seen: where it asked, and where it kept quiet</summary><nav class="row chips" id="unseenList" style="margin-top:10px"></nav></details>
   <footer>The model only proposes a second version. Plain code has to find moves where the two behave differently, or you never hear about it.</footer>
 </main>
 <script>
@@ -89,8 +89,8 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 let cases, c, q, qi = 0, moves = [], seen = 1;
 
-if (location.hash.startsWith("#owner=")) { sessionStorage.owner = location.hash.slice(7); history.replaceState(null, "", location.pathname + location.search); }
-const auth = () => sessionStorage.owner ? {"x-owner-token": sessionStorage.owner} : {};
+if (location.hash.startsWith("#owner=")) { localStorage.owner = location.hash.slice(7); history.replaceState(null, "", location.pathname + location.search); }
+const auth = () => localStorage.owner ? {"x-owner-token": localStorage.owner} : {};
 
 async function api(path, body, wait = () => say("idle", "Waking the two computers…")) {
   const slow = setTimeout(wait, 900);
@@ -131,7 +131,7 @@ function zone(key, value, other) {
 function draw(pair) {
   const old = {};
   document.querySelectorAll("[data-w]").forEach(w => w.querySelectorAll("[data-k]").forEach(e => old[w.dataset.w + e.dataset.k] = e.getBoundingClientRect()));
-  const names = [["What your agent built", q.built, "--a"], [q.rule ? "What your rule says" : "What you might have meant", q.rival, "--b"]];
+  const names = [["What the agent built", q.built, "--a"], [q.rule ? "What your rule says" : "Another reasonable reading", q.rival, "--b"]];
   $("worlds").innerHTML = pair.map((w, i) => '<article class="world" data-w="' + i + '" style="--c:var(' + names[i][2] + ')"><h3>' + names[i][0] +
     '</h3><p class="does">' + esc(names[i][1]) + "</p>" + Object.keys(w.state).map(k => zone(k, w.state[k], pair[1 - i].state[k])).join("") +
     (w.status === "rejected" ? '<p class="fail">That last move was refused.</p>' : "") + "</article>").join("");
@@ -161,6 +161,9 @@ async function show(show) {
 }
 const sameMoves = () => JSON.stringify(moves) === JSON.stringify(q.sequence);
 
+addEventListener("pointerdown", () => clearTimeout(pick.timer), true);
+addEventListener("keydown", () => clearTimeout(pick.timer), true);
+
 function controls() {
   const trigger = moves[moves.length - 1];
   if (!trigger) return $("controls").innerHTML = "";
@@ -187,11 +190,13 @@ function pick(i) {
     : '<button data-c="built">Keep it: ' + esc(q.built) + '</button><button data-c="rival">I meant: ' + esc(q.rival) + '</button><button data-c="neither">Neither, or does not matter</button>';
   $("choices").querySelectorAll("button").forEach(b => b.onclick = () => choose(b.dataset.c).catch(e => $("verdict").textContent = e.message));
   $("proof").innerHTML = "<p><b>The request:</b> " + esc(c.request) + "</p><p><b>Written rules:</b></p><pre>" + esc(c.rules) +
-    "</pre><p><b>The only difference between the two versions:</b></p><pre>" + esc(q.diff) + "</pre><p>Shortest difference found: " + q.sequence.length +
+    "</pre><p><b>The only difference between the two versions:</b></p><pre>" + esc(q.diff) + "</pre><p>" + (q.bounds.walks ? "A difference found by random search (not necessarily the shortest): " : "Shortest difference found: ") + q.sequence.length +
     " moves, after checking " + q.bounds.states + " distinct states. Discovery took " + c.seconds + " s.</p>" +
     (c.harness ? "<details><summary>The harness it wrote to drive this code</summary><pre>" + esc(c.harness) + "</pre></details>" : "") +
     (c.discarded.length ? "<p><b>Considered and not asked:</b></p><ul>" + c.discarded.map(d => "<li>" + esc(d.question) + " <i>(" + esc(d.why) + ")</i></li>").join("") + "</ul>" : "");
   controls(); show(moves.length - 1).catch(oops);
+  clearTimeout(pick.timer);  // show the difference once without being asked; any click cancels it
+  pick.timer = setTimeout(() => show(moves.length).catch(oops), 2500);
 }
 
 async function choose(choice) {
@@ -208,8 +213,10 @@ async function choose(choice) {
       '<div class="commit"><div><code>' + esc(x.commit) + "</code><br><span class=story>" + esc(x.by) + '</span></div><button data-l="' + i + '">Check it</button><div style="grid-column:1/-1" id="l' + i + '"></div></div>').join("") : "");
   $("verdict").querySelectorAll("[data-l]").forEach(b => b.onclick = () => {
     const x = d.later[+b.dataset.l];
-    $("l" + b.dataset.l).innerHTML = (x.failures.length
-      ? '<div class="banner split">Stopped. This change undoes your call.</div>'
+    const undone = x.failures.some(f => !f.split(":")[0].includes("_order"));
+    $("l" + b.dataset.l).innerHTML = (undone
+      ? '<div class="banner split">Stopped. This brings back what you turned down.</div>'
+      : x.failures.length ? '<div class="banner">Worth a look: the same moves in another order now end differently.</div>'
       : '<div class="banner same">Your call still holds, so you are not interrupted.</div>') + "<details><summary>The change</summary><pre>" + esc(x.diff) + "</pre></details>";
   });
 }
@@ -235,6 +242,7 @@ function open(id) {
   $("unseen").hidden = !cases.some(x => x.meta.group);
   document.querySelectorAll("[data-e]").forEach(b => b.onclick = () => { history.replaceState(null, "", "?case=" + b.dataset.e); open(b.dataset.e); });
   $("hook").textContent = c.meta.hook; $("sub").textContent = c.meta.sub;
+  if (id && c.id !== id) $("sub").textContent = "The link you followed is to a private change. Open your owner link once in this browser, then follow it again. Showing an example instead.";
   $("play").open = false;
   const quiet = !c.questions.length;
   $("play").hidden = quiet;
@@ -245,7 +253,7 @@ function open(id) {
     $("call").hidden = true;
     $("proof").innerHTML = "<p><b>Written rules:</b></p><pre>" + esc(c.rules) + "</pre>" +
       (c.discarded.length ? "<ul>" + c.discarded.map(d => "<li>" + esc(d.question) + " <i>(" + esc(d.why) + ")</i></li>").join("") + "</ul>" : "");
-    return say("same", "It stayed quiet. Nothing consequential was left open by this change.");
+    return say("same", "It stayed quiet: it found no open choice it could show you.");
   }
   playground(); pick(0);
 }

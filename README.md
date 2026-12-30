@@ -32,11 +32,13 @@ To make new ones you need a model: by default the Claude Code CLI, or set `YC_LL
 3. **Propose a rival.** The model writes the version another sensible owner would have wanted, as small edits that
    still pass your tests.
 4. **Prove it.** Plain code, not the model, searches move sequences breadth-first through both versions until they
-   behave differently. No difference, no question. The first one found is a shortest one.
+   behave differently. No difference, no question. Within the exhaustive bound the first one found is a shortest one;
+   past it, random search takes over and the page says so.
 5. **Check the writing.** A written rule only settles a question if the quoted sentence really exists in your files,
    speaks to the point, and one side obeys it while the other does not.
-6. **Remember.** Your choice becomes a self-contained test, including the same moves in other orders. Later changes
-   that break it are stopped. Candidates it already answers are never asked again.
+6. **Remember.** Your choice becomes a self-contained test. A later change is stopped only if the behaviour you turned
+   down comes back; the same moves in other orders are checked too and reported as "worth a look". Candidates your
+   answer already covers are not asked again.
 
 The model only ever proposes. Everything you are told about behaviour comes from running the code.
 

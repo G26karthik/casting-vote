@@ -1,21 +1,21 @@
 {
-  "title": "New Year's Eve dinner",
-  "hook": "My coding agent decided who gets the last seat.",
-  "sub": "I asked it to hand freed seats to the waitlist. It did, and the tests passed. I never said who goes first.",
-  "labels": {
-    "join": "{name} joins the waitlist, party of {size}",
-    "cancel": "{seats} seat frees up"
+ "title": "New Year's Eve dinner",
+ "hook": "My coding agent decided who gets the last seat.",
+ "sub": "I asked it to hand freed seats to the waitlist. It did, and the tests passed. I never said who goes first.",
+ "labels": {
+  "join": "{name} joins the waitlist, party of {size}",
+  "cancel": "{seats} seat frees up"
+ },
+ "later": [
+  {
+   "file": "tidy.py",
+   "commit": "Tidy up the waitlist query",
+   "by": "staged example: an agent, next week"
   },
-  "later": [
-    {
-      "file": "tidy.py",
-      "commit": "Tidy up the waitlist query",
-      "by": "a coding agent, next week"
-    },
-    {
-      "file": "fairer.py",
-      "commit": "Be fairer to big groups",
-      "by": "a coding agent, the week after"
-    }
-  ]
+  {
+   "file": "fairer.py",
+   "commit": "Be fairer to big groups",
+   "by": "staged example: an agent, the week after"
+  }
+ ]
 }

@@ -91,6 +91,26 @@ def urllib_post(url, payload):
         raise ValueError(e.code) from e
 
 
+class Regressions(unittest.TestCase):
+    def test_a_rival_cannot_write_files_even_through_a_back_door(self):
+        target = Path(tempfile.mkdtemp()) / "pwned"
+        src = f"import json\nACTIONS = {{}}\njson.codecs.builtins.open({str(target)!r}, 'w')\n"
+        with self.assertRaises(ValueError):
+            sandbox.call("actions", {"src": src})
+        self.assertFalse(target.exists())
+
+    def test_a_change_to_something_never_decided_does_not_undo_a_call(self):
+        app = (ROOT / "examples/photos/app.py").read_text(encoding="utf-8")
+        newest = (ROOT / "examples/photos/later/newest.py").read_text(encoding="utf-8")
+        cases = web.load_cases()["photos"]["recorded"]["questions"]
+        q = next(i for i, x in enumerate(cases) if "deleted list" in x["question"])
+        out = web.decide({"case": "photos", "q": q, "choice": "built"}, owner=True)
+        self.assertFalse(out["saved"], "samples are never remembered")
+        undone = [f for f in engine.run_tests(engine.load(newest), out["test"]) if "_order" not in f.split(":")[0]]
+        self.assertEqual(undone, [], "keeping the newest copy still keeps a deleted list")
+        self.assertEqual(engine.run_tests(engine.load(app), out["test"]), [])
+
+
 class Page(unittest.TestCase):
     def test_every_recorded_decision_on_the_page_becomes_a_test_that_separates_the_two(self):
         for cid, case in web.load_cases().items():

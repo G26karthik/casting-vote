@@ -124,18 +124,19 @@ def decide(body, owner):
     results = {"built": built_f, "rival": rival_f}
     later = [{**x, "failures": f, "diff": diff(built_src, src, "today", x["file"])}
              for x, f, src in zip(changes, later_f, texts)]
-    if owner:  # visitors can explore; only the owner's choices are remembered
+    saved = owner and c["folder"].parent == DATA / "cases"  # never the samples: only the owner's own changes
+    if saved:
         with lock:
             (DATA / "decisions").mkdir(parents=True, exist_ok=True)
             path = DATA / "decisions" / f"test_{body['case']}_{slug(question['question'])}.py"
             path.write_text(code, encoding="utf-8")
     filed = False
-    if owner:
+    if saved:
         try:
             filed = connectors.box_save(f"your-call-{path.stem}-{int(time.time())}.py.txt", code)
         except RuntimeError as e:  # the decision is already saved; Box is the copy
             print("box upload failed:", e)
-    return {"test": code, "results": results, "original_failures": original, "later": later, "saved": owner,
+    return {"test": code, "results": results, "original_failures": original, "later": later, "saved": saved,
             "filed_in_box": filed}
 
 
@@ -182,7 +183,7 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 busy.release()
             self.send(200, result)
-        except (ValueError, KeyError, TypeError, IndexError) as e:
+        except (ValueError, KeyError, TypeError, IndexError, RecursionError) as e:
             self.send(400, {"error": str(e)})
 
 

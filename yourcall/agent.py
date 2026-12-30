@@ -33,8 +33,11 @@ def review(commit, config):
     link = os.environ.get("YC_PUBLIC_URL", "")
 
     promises = remembered()
-    broken = [name for name, test in promises.items()
-              if sandbox.call("tests", {"src": case["app.py"], "test": test})]
+    failed = {name: sandbox.call("tests", {"src": case["app.py"], "test": test}) for name, test in promises.items()}
+    broken = [n for n, f in failed.items() if any("_order" not in x.split(":", 1)[0] for x in f)]
+    for name in [n for n, f in failed.items() if f and n not in broken]:
+        decided = promises[name].split("# You decided: ", 1)[-1].split("\n", 1)[0]
+        comment(sha, f"**Worth a look:** the moves from a call you made, in another order, now end differently.\n\n- {decided}")
     if broken:
         lines = [promises[n].split("# You decided: ", 1)[-1].split("\n", 1)[0] for n in broken]
         comment(sha, "**This change undoes a call you made.**\n\n" + "\n".join("- " + line for line in lines))
@@ -74,7 +77,11 @@ def check_once():
         fresh = fresh[:1]  # first run: only the latest change, not the whole history
     done = []
     for commit in reversed(fresh):
-        done.append(review(commit, config))
+        try:
+            done.append(review(commit, config))
+        except (ValueError, RuntimeError, KeyError, SyntaxError, OSError) as e:
+            print(f"{commit['sha'][:7]}: could not check: {e}", file=sys.stderr, flush=True)
+            done.append({"sha": commit["sha"], "error": str(e)})
         state.write_text(json.dumps({"last": commit["sha"]}))  # per commit, so a crash resumes here
     return done
 

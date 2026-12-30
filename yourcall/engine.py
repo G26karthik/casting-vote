@@ -213,8 +213,9 @@ def test_file(body, harness=""):
 
 
 def make_test(name, decision, trace, chosen, reorderings=()):
-    """Executable memory of a choice: replay the shortest sequence, assert only what the two worlds disagreed on.
-    reorderings are traces of other move orders; the chosen world's behaviour is pinned there too."""
+    """Executable memory of a choice. The main test replays the example and fails only if what you turned down comes
+    back, so later changes to things you never decided stay quiet. The *_order tests replay the same moves in other
+    orders: a failure there is worth a look, not proof that the call was undone. reorderings are traces of those."""
     other = 1 - chosen
     lines = [f"def test_{name}():", f"    # You decided: {' '.join(decision.split())}", "    db = fresh()"]
     steps = trace[1:]
@@ -225,15 +226,17 @@ def make_test(name, decision, trace, chosen, reorderings=()):
         last = i == len(steps) - 1
         mine, theirs = t["worlds"][chosen], t["worlds"][other]
         if last and [mine["status"], mine["value"]] != [theirs["status"], theirs["value"]]:
-            lines.append(f"    assert {call} == {[mine['status'], mine['value']]!r}")
+            lines.append(f"    assert {call} != {[theirs['status'], theirs['value']]!r}")
         else:
             lines.append(f"    {call}")
     mine, theirs = trace[-1]["worlds"][chosen]["state"], trace[-1]["worlds"][other]["state"]
     keys = [k for k in mine if mine[k] != theirs.get(k)]
-    lines += [f"    assert seen(db)[{k!r}] == {mine[k]!r}" for k in keys]
+    lines += [f"    assert seen(db)[{k!r}] != {theirs.get(k)!r}" for k in keys]
     for n, again in enumerate(reorderings, 2):
         lines += ["", "", f"def test_{name}_order{n}():", "    db = fresh()"]
         lines += [f"    step(db, {t['action'][0]!r}{''.join(f', {k}={v!r}' for k, v in t['action'][1].items())})"
                   for t in again[1:]]
-        lines += [f"    assert seen(db)[{k!r}] == {again[-1]['worlds'][chosen]['state'][k]!r}" for k in keys]
+        here, there = (again[-1]["worlds"][side]["state"] for side in (chosen, other))
+        lines += [f"    assert seen(db)[{k!r}] != {there[k]!r}" if here[k] != there[k] else
+                  f"    assert seen(db)[{k!r}] == {here[k]!r}" for k in keys]
     return "\n".join(lines) + "\n"

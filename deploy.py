@@ -19,7 +19,8 @@ FLY = shutil.which("fly") or shutil.which("flyctl") or "fly"
 
 
 def fly(*args, dry, org, check=True):
-    command = [FLY, "sprites", *args, "-o", org]
+    cut = args.index("--") if "--" in args else len(args)  # -o belongs to flyctl, not to the remote command
+    command = [FLY, "sprites", *args[:cut], "-o", org, *args[cut:]]
     print("$", " ".join(shlex.quote(c) for c in command[1:]), flush=True)
     if dry:
         return ""
@@ -73,7 +74,7 @@ def main():
     install(B, package, run)
     serve(B, "yourcall.sandbox serve", {"YC_UNIVERSE_TOKEN": tokens["universe"]}, run)
 
-    run("create", CONTROLLER, "--skip-console", check=False)
+    run("create", CONTROLLER, "--skip-console", "--label", "yc-controller", check=False)  # connectors are granted by label
     install(CONTROLLER, package, run)
     env = {"YC_DATA": f"{HOME}/data", "YC_OWNER_TOKEN": tokens["owner"], "YC_UNIVERSE_TOKEN": tokens["universe"],
            "YC_UNIVERSE_A": f"http://http--{A}.sprite.internal", "YC_UNIVERSE_B": f"http://http--{B}.sprite.internal",
