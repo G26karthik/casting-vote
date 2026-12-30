@@ -138,7 +138,7 @@ function draw(pair, ran) {
   const answers = pair.map(w => JSON.stringify([w.status, w.value]));
   const old = {};
   document.querySelectorAll("[data-w]").forEach(w => w.querySelectorAll("[data-k]").forEach(e => old[w.dataset.w + e.dataset.k] = e.getBoundingClientRect()));
-  const names = [["What the agent built", q.built, "--a"], [q.rule ? "What your rule says" : "Another reasonable reading", q.rival, "--b"]];
+  const names = [[c.meta.mine || "What the agent built", q.built, "--a"], [q.rule ? "What your rule says" : "Another reasonable reading", q.rival, "--b"]];
   $("worlds").innerHTML = pair.map((w, i) => '<article class="world" data-w="' + i + '" style="--c:var(' + names[i][2] + ')"><h3>' + names[i][0] +
     '</h3><p class="does">' + esc(names[i][1]) + "</p>" + Object.keys(w.state).map(k => zone(k, w.state[k], pair[1 - i].state[k])).join("") +
     (answers[0] !== answers[1] ? zone("answer to the last move", answer(w), answer(pair[1 - i])) : "") +
@@ -279,7 +279,7 @@ async function timeline() {
   if (!entries.length) return;
   const commits = entries.filter(e => e.kind !== "vote"), flagged = commits.filter(e => e.kind === "regression").length;
   $("pulse").innerHTML = '<a href="#timeline">● Watching a repository on its own: ' + commits.length + (commits.length === 1 ? " commit checked, " : " commits checked, ") + flagged + " flagged ↓</a>";
-  $("watching").innerHTML = "A schedule wakes it, it reads new commits in " + (repo ? '<a href="https://github.com/' + esc(repo) + '">' + esc(repo) + "</a>" : "the repository") + ", and comments on the commit. It runs after a push: it warns, it does not block a merge.";
+  $("watching").innerHTML = "A schedule wakes it, it reads new commits in " + (repo ? '<a href="https://github.com/' + esc(repo) + '">' + esc(repo) + "</a>" : "the repository") + ", and comments on the commit. Your saved calls run as tests, then Claude takes a second look and must name moves a sealed Sprite can reproduce. It runs after a push: it warns, it does not block a merge.";
   $("entries").innerHTML = entries.map(e => {
     const live = e.kind !== "vote" && cases.find(x => x.id === e.sha && x.questions.length);
     const said = e.said.map(t => "<div>" + esc(t.replace(/\*\*/g, "").replace(/\n+https?:\S+$/, "")).replace(/\n+/g, "<br>") + "</div>").join("");
