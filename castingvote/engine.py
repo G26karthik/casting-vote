@@ -169,6 +169,58 @@ def shrink(mods, seq):
     return seq
 
 
+def elsewhere(a, b, sequence, limit=6, max_states=300, max_found=30):  # 10x larger found no more, 3x slower
+    """Other situations where the two readings still disagree, so a choice is checked in more than the one example.
+    First minimal ones (every move is needed), then busy ones: a minimal one with something else already there.
+    Each pick is the one that brings the most moves and values not yet covered. Returns (minimal, busy) move lists."""
+    mods, all_moves = (a, b), list(moves(a.ACTIONS))
+    dbs = [connect(), connect()]
+    for mod, db in zip(mods, dbs):
+        mod.setup(db)
+    frontier, seen, found = [(dbs[0].serialize(), dbs[1].serialize(), [])], {(state(dbs[0]), state(dbs[1]))}, []
+    for _ in range(min(len(sequence) + 1, 6)):
+        next_frontier = []
+        for blob_a, blob_b, seq in frontier:
+            for move in all_moves:
+                dbs = [connect(blob_a), connect(blob_b)]
+                wa, wb = step(mods, dbs, *move)
+                if wa != wb:
+                    found.append(seq + [move])
+                elif len(seen) < max_states and (key := (state(dbs[0]), state(dbs[1]))) not in seen:
+                    seen.add(key)
+                    next_frontier.append((dbs[0].serialize(), dbs[1].serialize(), seq + [move]))
+            if len(found) >= max_found:
+                break
+        frontier = next_frontier
+        if len(found) >= max_found:
+            break
+
+    def tokens(seq):
+        return {json.dumps(m) for m in seq} | {"shape " + " ".join(m[0] for m in seq)}
+
+    def pick(candidates, covered):
+        chosen = []
+        while candidates and len(chosen) < limit:
+            best = max(candidates, key=lambda s: (len(tokens(s) - covered), -len(s)))
+            candidates.remove(best)
+            covered |= tokens(best)
+            chosen.append(best)
+        return chosen
+
+    def unique(sequences, taken):
+        out = []
+        for s in sequences:
+            if s not in taken and s not in out:
+                out.append(s)
+        return out
+
+    sequence = [tuple(m) for m in sequence]
+    minimal = pick(unique((shrink(mods, s) for s in found), [sequence]), tokens(sequence))
+    busy = [s for core in [sequence, *minimal] for move in all_moves if move not in core
+            for s in ([move, *core], [*core[:-1], move, core[-1]]) if differs(mods, s)]
+    return minimal, pick(unique(busy, [sequence, *minimal]), set().union(*map(tokens, [sequence, *minimal])))
+
+
 def run_tests(app_mod, test_src):
     """Run plain test_* functions with `import app` bound to app_mod. Returns failures, one "name: Type: message" each.
     A suite that runs nothing is a failure: it shows nothing about either version."""
@@ -244,16 +296,19 @@ def test_file(body, harness=""):
     return TEST_HEADER + carried + "\n\n" + body
 
 
-def make_test(name, decision, trace, chosen, reorderings=()):
+def make_test(name, decision, trace, chosen, reorderings=(), others=(), busy=()):
     """Executable memory of a choice, limited to what the two readings disagreed about at the end of the example
     (the answer to the last move and/or some things observe() shows). Three outcomes: what you chose passes,
     exactly what you turned down fails test_kept_*, anything else fails only test_review_*. reorderings are traces
-    of the same moves in other orders; a difference there is for review, not proof the call was undone."""
+    of the same moves in other orders; a difference there is for review, not proof the call was undone. others and
+    busy are traces of further situations where the two readings disagree (see elsewhere). Exactly what you turned
+    down is a reversal in any of them. A busy one has something extra in it, which may belong to a different question,
+    so there only something both readings keep going missing is worth a look."""
     mine, theirs = (trace[-1]["worlds"][side] for side in (chosen, 1 - chosen))
     keys = scope(trace)
     moved = [t["action"] for t in trace[1:]]
 
-    def values(world):
+    def values(world, keys=keys):
         return {k: [world["status"], world["value"]] if k == ANSWER else world["state"].get(k) for k in keys}
 
     lines = [f"MOVES = {[(a, p) for a, p in moved]!r}", "", "",
@@ -275,6 +330,42 @@ def make_test(name, decision, trace, chosen, reorderings=()):
     for n, again in enumerate(reorderings, 2):
         lines += ["", "", f"def test_review_{name}_order{n}():",
                   f"    assert outcome({[t['action'] for t in again[1:]]!r}) == {values(again[-1]['worlds'][chosen])!r}"]
+    def situation(other):
+        keys = scope(other)
+        return ([tuple(t["action"]) for t in other[1:]],
+                values(other[-1]["worlds"][1 - chosen], keys), values(other[-1]["worlds"][chosen], keys))
+
+    def agreed(theirs, mine):
+        """List entries both readings show, as often as both show them."""
+        return {k: both for k, v in mine.items() if k != ANSWER and isinstance(v, list) and isinstance(theirs[k], list)
+                and (both := [x for i, x in enumerate(v) if v[:i + 1].count(x) <= theirs[k].count(x)])}
+
+    cases = [situation(other) for other in others]
+    crowded = [(moves, theirs, agreed(theirs, mine)) for moves, theirs, mine in map(situation, busy)]
+    if cases or crowded:
+        lines += ["", "", "# The same disagreement in other situations: (moves, what you turned down, what you chose)",
+                  "ELSEWHERE = [", *(f"    {case!r}," for case in cases), "]",
+                  "# With something else going on: (moves, what you turned down, what both versions kept)",
+                  "BUSY = [", *(f"    {case!r}," for case in crowded), "]",
+                  "", "",
+                  "def look(moves, keys):",
+                  "    db, answer = fresh(), None",
+                  "    for action, params in moves:",
+                  "        answer = step(db, action, **params)",
+                  "    now = seen(db)",
+                  f"    return {{k: answer if k == {ANSWER!r} else now.get(k) for k in keys}}",
+                  "", "",
+                  f"def test_kept_{name}_elsewhere():",
+                  "    for moves, theirs, _ in ELSEWHERE + BUSY:",
+                  "        assert look(moves, theirs) != theirs, moves",
+                  "", "",
+                  f"def test_review_{name}_elsewhere():",
+                  "    for moves, theirs, mine in ELSEWHERE:",
+                  "        assert look(moves, mine) == mine, moves",
+                  "    for moves, theirs, both in BUSY:",
+                  "        now = look(moves, both)",
+                  "        for key, items in both.items():",
+                  "            assert isinstance(now[key], list) and all(now[key].count(i) >= items.count(i) for i in items), moves"]
     return "\n".join(lines) + "\n"
 
 
@@ -290,8 +381,9 @@ def scope(trace):
 
 def weight(failures):
     """How far a result is from a saved call, on the example its owner actually judged: 0 it holds, 1 something else,
-    2 exactly what was turned down, None the test did not run. Reordered checks are left out: nobody was asked them."""
-    seen = [f for f in failures if not re.match(r"test_review_\w*_order\d+:", f)]
+    2 exactly what was turned down, None the test did not run. Reordered and other situations are left out: nobody
+    was shown them, and they can carry behaviour that belongs to a different question."""
+    seen = [f for f in failures if not re.match(r"test_\w*_(order\d+|elsewhere):", f)]
     return {"ok": 0, "changed": 1, "reversed": 2}.get(verdict(seen))
 
 

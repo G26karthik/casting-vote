@@ -144,15 +144,16 @@ def run_both(built_src, rival_src, moves, took=None):
         return paired(moves, *pool.map(one, ((built_src, "a"), (rival_src, "b"))))
 
 
-def run_each(built_src, rival_src, sequences):
-    """run_both for several move lists, in one trip to each universe."""
+def run_each(built_src, rival_src, sequences, extra=()):
+    """run_both for several move lists, in one trip to each universe. extra jobs ride along to universe a; returns
+    (traces, their results)."""
     def one(args):
-        src, side = args
-        return sandbox.call_many([["world", {"src": src, "moves": m}] for m in sequences], side)
+        src, side, more = args
+        return sandbox.call_many([["world", {"src": src, "moves": m}] for m in sequences] + list(more), side)
 
     with ThreadPoolExecutor(2) as pool:
-        worlds = list(pool.map(one, ((built_src, "a"), (rival_src, "b"))))
-    return [paired(m, a, b) for m, a, b in zip(sequences, *worlds)]
+        a, b = pool.map(one, ((built_src, "a", extra), (rival_src, "b", ())))
+    return [paired(m, x, y) for m, x, y in zip(sequences, a, b)], a[len(sequences):]
 
 
 def lookup(body, owner):
@@ -180,11 +181,12 @@ def slug(text):
 def decide(body, owner):
     c, question, built_src, moves = lookup(body, owner)
     chosen = {"built": 0, "rival": 1}[body["choice"]]
-    trace, *again = run_each(built_src, question["rival_src"], [moves, *engine.orderings(moves)])
+    (trace, *again), (more,) = run_each(built_src, question["rival_src"], [moves, *engine.orderings(moves)], [
+        ["elsewhere", {"app": built_src, "rival": question["rival_src"], "sequence": moves}]])
     if trace[-1]["worlds"][0] == trace[-1]["worlds"][1]:
         raise ValueError("both versions agree on these moves, so there is nothing to decide here")
     decision = f"{question['question']} -> {(question['built'], question['rival'])[chosen]}"
-    code = engine.test_file(engine.make_test(slug(question["question"]), decision, trace, chosen, again),
+    code = engine.test_file(engine.make_test(slug(question["question"]), decision, trace, chosen, again, **more),
                             c["recorded"].get("harness", ""))
     sources = (built_src, question["rival_src"])
     changes = c["meta"].get("later", [])
@@ -226,7 +228,8 @@ def decide(body, owner):
              ["test written"] + ["filed in Box"] * bool(filed))
     kept = shown(trace[-1]["worlds"][chosen])
     return {"test": code, "results": results, "original_failures": original, "later": later, "saved": saved,
-            "filed_in_box": filed, "live": live, "problem": problem, "kept": kept, "replaced": replaced}
+            "filed_in_box": filed, "live": live, "problem": problem, "kept": kept, "replaced": replaced,
+            "situations": 1 + len(more["others"]) + len(more["busy"])}
 
 
 def remember(name, code, chosen_src, other_src):

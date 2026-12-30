@@ -26,6 +26,13 @@ def op_world(p):
     return trace
 
 
+def op_elsewhere(p):
+    """Replays of further situations where the two versions disagree: {"others": minimal, "busy": crowded}."""
+    built, rival = engine.load(p["app"]), engine.load(p["rival"])
+    found = engine.elsewhere(built, rival, p["sequence"])
+    return {name: [engine.replay((built, rival), seq) for seq in group] for name, group in zip(("others", "busy"), found)}
+
+
 def op_tests(p):
     return engine.run_tests(engine.load(p["src"]), p["test"])
 
@@ -40,7 +47,7 @@ def op_prove(p):
     # A promise that separates the two versions means this point is settled (and if broken, is reported as broken).
     # Only the example the owner actually judged counts here, not its reorderings.
     def undone(mod, test):
-        return engine.verdict(engine.run_tests(mod, test)) == "reversed"
+        return engine.weight(engine.run_tests(mod, test)) == 2
 
     if any(undone(built, t) != undone(rival, t) for t in p.get("remembered", [])):
         return {"reason": "you already decided this"}
@@ -55,7 +62,8 @@ def op_batch(p):
     return [OPS[op](payload) for op, payload in p["jobs"] if op != "batch"]
 
 
-OPS = {"actions": op_actions, "world": op_world, "tests": op_tests, "prove": op_prove, "batch": op_batch}
+OPS = {"actions": op_actions, "world": op_world, "tests": op_tests, "prove": op_prove, "elsewhere": op_elsewhere,
+       "batch": op_batch}
 
 
 def seal():

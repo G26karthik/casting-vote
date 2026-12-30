@@ -247,7 +247,7 @@ async function choose(choice) {
   $("verdict").innerHTML = (d.later.length ? "<div class='row' style='margin-top:18px;justify-content:space-between'><h2 style='margin:0'>The same later changes, judged by your vote</h2>" + flip + "</div>" + d.later.map((x, i) =>
       '<div class="result ' + x.verdict + (before && before.later[i]?.verdict !== x.verdict ? " flip" : "") + '"><small>“' + esc(x.commit) + "” · " + esc(x.by) + "</small><b>" + RESULT[x.verdict] + "</b><small>Same moves: " + esc(facts(x.got)) +
       "</small><details><summary>The change</summary><pre>" + esc(x.diff) + "</pre></details></div>").join("") : "") +
-    "<p><b>Your test keeps</b> " + esc(facts(d.kept)) + ". Nothing else.</p>" +
+    "<p><b>Your test keeps</b> " + esc(facts(d.kept)) + ". Nothing else" + (d.situations > 1 ? ", here and in " + (d.situations - 1) + " other situations where the two versions differ" : "") + ".</p>" +
     (d.replaced.length ? "<p><b>Replaces your earlier call:</b> " + d.replaced.map(esc).join("; ") + "</p>" : "") +
     "<p><i>" + esc(status) + "</i></p><p>New test on what your agent built: " + mark(d.results.built) + ". On the other version: " + mark(d.results.rival) +
     ". Your old tests on your choice: " + mark(d.original_failures) + ".</p>" +
