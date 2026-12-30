@@ -1,0 +1,2 @@
+- Recipes are only cooked in whole batches.
+- Ingredient names match regardless of case; different units are listed separately.

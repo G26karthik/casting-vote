@@ -1,0 +1,6 @@
+{
+ "title": "Help desk",
+ "group": "unseen",
+ "hook": "“Sometimes a customer comes back and says the problem isn't actually fixed. Add a way to reopen a closed ticket so it goes back into the queue for any agent to pick up.”",
+ "sub": "The request, word for word. Ordinary code with no special interface, written by a separate evaluator who never saw Your Call. The agent wrote its own harness, and this is the first run, unedited."
+}

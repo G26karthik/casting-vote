@@ -1,0 +1,2 @@
+- Priorities are high, normal and low. Higher priority tickets are taken first.
+- A ticket someone is working on is not in the queue.

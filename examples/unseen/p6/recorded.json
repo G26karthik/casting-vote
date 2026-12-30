@@ -1,0 +1,125 @@
+{
+ "questions": [
+  {
+   "question": "When a customer switches plans mid-month, should the new plan apply to the current month or start next month?",
+   "built": "Immediately reprices the whole current month, including data already used.",
+   "rival": "Current month stays on old plan; new plan starts next month.",
+   "rule": null,
+   "rival_src": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Plan:\n    fee: int\n    included_gb: int\n    extra_per_gb: int\n\n\nPLANS = {\n    \"lite\": Plan(800, 2, 300),\n    \"plus\": Plan(1500, 10, 200),\n    \"max\": Plan(3000, 50, 100),\n}\n\n\n@dataclass\nclass Line:\n    plan: str\n    used_gb: int = 0\n    next_plan: str = None\n\n\nclass Carrier:\n    def __init__(self):\n        self.lines = {}\n\n    def add_line(self, number, plan):\n        if plan not in PLANS:\n            raise ValueError(\"unknown plan\")\n        if number in self.lines:\n            raise ValueError(\"number already in use\")\n        self.lines[number] = Line(plan)\n\n    def use_data(self, number, gb):\n        if gb <= 0:\n            raise ValueError(\"gb must be positive\")\n        self.lines[number].used_gb += gb\n\n    def current_bill(self, number):\n        line = self.lines[number]\n        plan = PLANS[line.plan]\n        extra = max(0, line.used_gb - plan.included_gb)\n        return plan.fee + extra * plan.extra_per_gb\n\n    def close_month(self, number):\n        amount = self.current_bill(number)\n        line = self.lines[number]\n        line.used_gb = 0\n        if line.next_plan:\n            line.plan = line.next_plan\n            line.next_plan = None\n        return amount\n\n    def change_plan(self, number, plan):\n        if plan not in PLANS:\n            raise ValueError(\"unknown plan\")\n        self.lines[number].next_plan = plan\n\n\n# ---- harness written by Your Call: how it drives and watches this module ----\nACTIONS = {\n    \"open_line\": {\"number\": [\"555\", \"777\"], \"plan\": [\"lite\", \"plus\", \"max\"]},\n    \"add_usage\": {\"number\": [\"555\", \"777\"], \"gb\": [1, 2, 10]},\n    \"end_month\": {\"number\": [\"555\", \"777\"]},\n    \"switch_plan\": {\"number\": [\"555\", \"777\"], \"plan\": [\"lite\", \"plus\", \"max\"]},\n}\n\n\ndef setup(db):\n    db.execute(\n        \"CREATE TABLE moves (id INTEGER PRIMARY KEY, name TEXT, number TEXT, plan TEXT, gb INTEGER)\"\n    )\n\n\ndef _apply(carrier, name, number, plan, gb):\n    if name == \"open_line\":\n        carrier.add_line(number, plan)\n    elif name == \"add_usage\":\n        carrier.use_data(number, gb)\n    elif name == \"end_month\":\n        return carrier.close_month(number)\n    elif name == \"switch_plan\":\n        carrier.change_plan(number, plan)\n    return None\n\n\ndef _replay(db):\n    carrier = Carrier()\n    last_charge = None\n    rows = db.execute(\"SELECT name, number, plan, gb FROM moves ORDER BY id\").fetchall()\n    for name, number, plan, gb in rows:\n        amount = _apply(carrier, name, number, plan, gb)\n        if name == \"end_month\":\n            last_charge = f\"{number} was charged {amount}\"\n    return carrier, last_charge\n\n\ndef _move(db, name, number, plan=None, gb=None):\n    carrier, _ = _replay(db)\n    try:\n        _apply(carrier, name, number, plan, gb)\n    except KeyError:\n        raise ValueError(\"no such line\")\n    db.execute(\n        \"INSERT INTO moves (name, number, plan, gb) VALUES (?, ?, ?, ?)\",\n        (name, number, plan, gb),\n    )\n\n\ndef open_line(db, number, plan):\n    _move(db, \"open_line\", number, plan=plan)\n\n\ndef add_usage(db, number, gb):\n    _move(db, \"add_usage\", number, gb=gb)\n\n\ndef end_month(db, number):\n    _move(db, \"end_month\", number)\n\n\ndef switch_plan(db, number, plan):\n    _move(db, \"switch_plan\", number, plan=plan)\n\n\ndef observe(db):\n    carrier, last_charge = _replay(db)\n    return {\n        \"phone lines\": [\n            f\"{number}: {line.plan} plan, {line.used_gb} GB used, bill so far {carrier.current_bill(number)}\"\n            for number, line in sorted(carrier.lines.items())\n        ],\n        \"last monthly charge\": last_charge or \"none yet\",\n    }\n",
+   "sequence": [
+    [
+     "open_line",
+     {
+      "number": "555",
+      "plan": "lite"
+     }
+    ],
+    [
+     "switch_plan",
+     {
+      "number": "555",
+      "plan": "plus"
+     }
+    ]
+   ],
+   "bounds": {
+    "states": 7,
+    "depth": 2,
+    "exhaustive": true,
+    "walks": 0
+   },
+   "trace": [
+    {
+     "action": null,
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "phone lines": [],
+        "last monthly charge": "none yet"
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "phone lines": [],
+        "last monthly charge": "none yet"
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "open_line",
+      {
+       "number": "555",
+       "plan": "lite"
+      }
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "phone lines": [
+         "555: lite plan, 0 GB used, bill so far 800"
+        ],
+        "last monthly charge": "none yet"
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "phone lines": [
+         "555: lite plan, 0 GB used, bill so far 800"
+        ],
+        "last monthly charge": "none yet"
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "switch_plan",
+      {
+       "number": "555",
+       "plan": "plus"
+      }
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "phone lines": [
+         "555: plus plan, 0 GB used, bill so far 1500"
+        ],
+        "last monthly charge": "none yet"
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "phone lines": [
+         "555: lite plan, 0 GB used, bill so far 800"
+        ],
+        "last monthly charge": "none yet"
+       }
+      }
+     ]
+    }
+   ],
+   "headline": "Customer 555's bill so far becomes 1500 cents immediately on switching, rather than staying 800 until plus starts next month.",
+   "matters": 4
+  }
+ ],
+ "defects": [],
+ "discarded": [],
+ "harness": "\n\n# ---- harness written by Your Call: how it drives and watches this module ----\nACTIONS = {\n    \"open_line\": {\"number\": [\"555\", \"777\"], \"plan\": [\"lite\", \"plus\", \"max\"]},\n    \"add_usage\": {\"number\": [\"555\", \"777\"], \"gb\": [1, 2, 10]},\n    \"end_month\": {\"number\": [\"555\", \"777\"]},\n    \"switch_plan\": {\"number\": [\"555\", \"777\"], \"plan\": [\"lite\", \"plus\", \"max\"]},\n}\n\n\ndef setup(db):\n    db.execute(\n        \"CREATE TABLE moves (id INTEGER PRIMARY KEY, name TEXT, number TEXT, plan TEXT, gb INTEGER)\"\n    )\n\n\ndef _apply(carrier, name, number, plan, gb):\n    if name == \"open_line\":\n        carrier.add_line(number, plan)\n    elif name == \"add_usage\":\n        carrier.use_data(number, gb)\n    elif name == \"end_month\":\n        return carrier.close_month(number)\n    elif name == \"switch_plan\":\n        carrier.change_plan(number, plan)\n    return None\n\n\ndef _replay(db):\n    carrier = Carrier()\n    last_charge = None\n    rows = db.execute(\"SELECT name, number, plan, gb FROM moves ORDER BY id\").fetchall()\n    for name, number, plan, gb in rows:\n        amount = _apply(carrier, name, number, plan, gb)\n        if name == \"end_month\":\n            last_charge = f\"{number} was charged {amount}\"\n    return carrier, last_charge\n\n\ndef _move(db, name, number, plan=None, gb=None):\n    carrier, _ = _replay(db)\n    try:\n        _apply(carrier, name, number, plan, gb)\n    except KeyError:\n        raise ValueError(\"no such line\")\n    db.execute(\n        \"INSERT INTO moves (name, number, plan, gb) VALUES (?, ?, ?, ?)\",\n        (name, number, plan, gb),\n    )\n\n\ndef open_line(db, number, plan):\n    _move(db, \"open_line\", number, plan=plan)\n\n\ndef add_usage(db, number, gb):\n    _move(db, \"add_usage\", number, gb=gb)\n\n\ndef end_month(db, number):\n    _move(db, \"end_month\", number)\n\n\ndef switch_plan(db, number, plan):\n    _move(db, \"switch_plan\", number, plan=plan)\n\n\ndef observe(db):\n    carrier, last_charge = _replay(db)\n    return {\n        \"phone lines\": [\n            f\"{number}: {line.plan} plan, {line.used_gb} GB used, bill so far {carrier.current_bill(number)}\"\n            for number, line in sorted(carrier.lines.items())\n        ],\n        \"last monthly charge\": last_charge or \"none yet\",\n    }\n",
+ "existing_test_failures": [],
+ "seconds": 32.2
+}

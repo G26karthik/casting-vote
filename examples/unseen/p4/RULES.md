@@ -1,0 +1,2 @@
+- A part can only be allocated to a job if enough of it is free.
+- Completing a job takes its parts off the shelf.

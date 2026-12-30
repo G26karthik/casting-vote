@@ -37,7 +37,8 @@ RULES only:
 - "names_the_point": does the quoted sentence itself say something about that point? A sentence that only says what the
   feature is for ("send reminders to members") names no point about order, timing, ties, limits or what is kept.
 - "built_obeys" and "rival_obeys": would a strict lawyer who may use ONLY the words of that sentence accept this
-  outcome? A sentence that states the goal of a feature, and says nothing about the point on which the two outcomes
+  outcome? Check yourself: could the person who wrote that sentence still sensibly want the other outcome? If so, the
+  sentence obeys both. A sentence that states the goal of a feature, and says nothing about the point on which the two outcomes
   differ, is obeyed by both. Do not fill its silence with common sense or with what you would prefer.
 - "matters": 1 to 5, how much a real person would care (1 = cosmetic or contrived, 5 = someone loses money, a place,
   data or privacy).
@@ -123,10 +124,9 @@ def discover(folder, log=lambda message: None, remembered=()):
             v = by_n.get(i, {})
             p.update(headline=v.get("headline", p["question"]), matters=v.get("matters", 3))
             built_ok, rival_ok = v.get("built_obeys", True), v.get("rival_obeys", True)
-            if quoted(p.get("rule"), case):  # proposed as a fix for a broken written rule, and now proven to differ
-                defects.append(p)
             # Settled only by a sentence the documents really contain, that speaks to the point, and that one side breaks.
-            elif quoted(v.get("quote"), case) and v.get("names_the_point") and bool(built_ok) != bool(rival_ok):
+            # The proposer's own claim of a broken rule is not enough: it has to pass the same check.
+            if quoted(v.get("quote"), case) and v.get("names_the_point") and bool(built_ok) != bool(rival_ok):
                 if rival_ok:
                     defects.append(dict(p, rule=v["quote"]))
                 else:

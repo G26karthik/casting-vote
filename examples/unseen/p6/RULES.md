@@ -1,0 +1,2 @@
+- Money is in cents, data in whole GB.
+- Each plan has a monthly fee, an allowance and a price per extra GB.

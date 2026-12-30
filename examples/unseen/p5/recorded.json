@@ -1,0 +1,223 @@
+{
+ "questions": [
+  {
+   "question": "When only part of a purchase paid with both kinds of credit is refunded, should the customer get back their own paid money first, or the bonus credit first?",
+   "built": "Returns paid money first, which can be cashed out; bonus last.",
+   "rival": "Return bonus credit first, so less can be cashed out.",
+   "rule": null,
+   "rival_src": "from dataclasses import dataclass\nimport itertools\n\n\n@dataclass\nclass Purchase:\n    customer: str\n    from_bonus: int\n    from_paid: int\n\n\ndef _check(cents):\n    if not isinstance(cents, int) or cents <= 0:\n        raise ValueError(\"amount must be a positive number of cents\")\n\n\nclass CardDesk:\n    def __init__(self):\n        self.paid = {}\n        self.bonus = {}\n        self.purchases = {}\n        self._ids = itertools.count(1)\n\n    def top_up(self, customer, cents):\n        _check(cents)\n        self.paid[customer] = self.paid.get(customer, 0) + cents\n        if cents >= 2000:\n            self.bonus[customer] = self.bonus.get(customer, 0) + cents // 10\n\n    def balance(self, customer):\n        return self.paid.get(customer, 0) + self.bonus.get(customer, 0)\n\n    def buy(self, customer, cents):\n        _check(cents)\n        if cents > self.balance(customer):\n            raise ValueError(\"not enough credit\")\n        from_bonus = min(cents, self.bonus.get(customer, 0))\n        from_paid = cents - from_bonus\n        self.bonus[customer] = self.bonus.get(customer, 0) - from_bonus\n        self.paid[customer] = self.paid.get(customer, 0) - from_paid\n        purchase_id = next(self._ids)\n        self.purchases[purchase_id] = Purchase(customer, from_bonus, from_paid)\n        return purchase_id\n\n    def cash_out(self, customer):\n        amount = self.paid.get(customer, 0)\n        self.paid[customer] = 0\n        return amount\n\n    def refund(self, purchase_id, cents):\n        _check(cents)\n        purchase = self.purchases[purchase_id]\n        if cents > purchase.from_paid + purchase.from_bonus:\n            raise ValueError(\"more than is left to refund\")\n        to_bonus = min(cents, purchase.from_bonus)\n        to_paid = cents - to_bonus\n        purchase.from_paid -= to_paid\n        purchase.from_bonus -= to_bonus\n        self.paid[purchase.customer] += to_paid\n        self.bonus[purchase.customer] += to_bonus\n\n\n# ---- harness written by Your Call: how it drives and watches this module ----\nACTIONS = {\n    \"top_up\": {\"customer\": [\"ana\", \"bo\"], \"cents\": [500, 1999, 2000]},\n    \"buy\": {\"customer\": [\"ana\", \"bo\"], \"cents\": [500, 2000, 2200]},\n    \"cash_out\": {\"customer\": [\"ana\", \"bo\"]},\n    \"refund\": {\"sale\": [1, 2], \"cents\": [200, 500, 2000]},\n}\n\n\ndef setup(db):\n    db.execute(\n        \"CREATE TABLE moves (id INTEGER PRIMARY KEY, name TEXT, customer TEXT, sale INTEGER, cents INTEGER)\"\n    )\n\n\ndef _apply_move(desk, name, customer, sale, cents):\n    if name == \"top_up\":\n        return desk.top_up(customer, cents)\n    if name == \"buy\":\n        return desk.buy(customer, cents)\n    if name == \"cash_out\":\n        return desk.cash_out(customer)\n    if sale not in desk.purchases:\n        raise ValueError(\"no such sale\")\n    return desk.refund(sale, cents)\n\n\ndef _replay(db):\n    desk = CardDesk()\n    last_cash_out = \"none\"\n    for name, customer, sale, cents in db.execute(\n        \"SELECT name, customer, sale, cents FROM moves ORDER BY id\"\n    ).fetchall():\n        result = _apply_move(desk, name, customer, sale, cents)\n        if name == \"cash_out\":\n            last_cash_out = f\"{customer}: {result}\"\n    return desk, last_cash_out\n\n\ndef _record_move(db, name, customer=None, sale=None, cents=None):\n    desk, _ = _replay(db)\n    _apply_move(desk, name, customer, sale, cents)\n    db.execute(\n        \"INSERT INTO moves (name, customer, sale, cents) VALUES (?, ?, ?, ?)\",\n        (name, customer, sale, cents),\n    )\n\n\ndef top_up(db, customer, cents):\n    _record_move(db, \"top_up\", customer=customer, cents=cents)\n\n\ndef buy(db, customer, cents):\n    _record_move(db, \"buy\", customer=customer, cents=cents)\n\n\ndef cash_out(db, customer):\n    _record_move(db, \"cash_out\", customer=customer)\n\n\ndef refund(db, sale, cents):\n    _record_move(db, \"refund\", sale=sale, cents=cents)\n\n\ndef observe(db):\n    desk, last_cash_out = _replay(db)\n    customers = ACTIONS[\"top_up\"][\"customer\"]\n    return {\n        \"card balances\": [f\"{c}: {desk.balance(c)}\" for c in customers],\n        \"bonus credit on card\": [f\"{c}: {desk.bonus.get(c, 0)}\" for c in customers],\n        \"sales still refundable\": [\n            f\"sale {number}: {p.customer}, {p.from_paid + p.from_bonus}\"\n            for number, p in desk.purchases.items()\n        ],\n        \"last cash handed back\": last_cash_out,\n    }\n",
+   "sequence": [
+    [
+     "top_up",
+     {
+      "customer": "ana",
+      "cents": 2000
+     }
+    ],
+    [
+     "buy",
+     {
+      "customer": "ana",
+      "cents": 500
+     }
+    ],
+    [
+     "refund",
+     {
+      "sale": 1,
+      "cents": 200
+     }
+    ]
+   ],
+   "bounds": {
+    "states": 83,
+    "depth": 3,
+    "exhaustive": true,
+    "walks": 0
+   },
+   "trace": [
+    {
+     "action": null,
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "card balances": [
+         "ana: 0",
+         "bo: 0"
+        ],
+        "bonus credit on card": [
+         "ana: 0",
+         "bo: 0"
+        ],
+        "sales still refundable": [],
+        "last cash handed back": "none"
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "card balances": [
+         "ana: 0",
+         "bo: 0"
+        ],
+        "bonus credit on card": [
+         "ana: 0",
+         "bo: 0"
+        ],
+        "sales still refundable": [],
+        "last cash handed back": "none"
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "top_up",
+      {
+       "customer": "ana",
+       "cents": 2000
+      }
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "card balances": [
+         "ana: 2200",
+         "bo: 0"
+        ],
+        "bonus credit on card": [
+         "ana: 200",
+         "bo: 0"
+        ],
+        "sales still refundable": [],
+        "last cash handed back": "none"
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "card balances": [
+         "ana: 2200",
+         "bo: 0"
+        ],
+        "bonus credit on card": [
+         "ana: 200",
+         "bo: 0"
+        ],
+        "sales still refundable": [],
+        "last cash handed back": "none"
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "buy",
+      {
+       "customer": "ana",
+       "cents": 500
+      }
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "card balances": [
+         "ana: 1700",
+         "bo: 0"
+        ],
+        "bonus credit on card": [
+         "ana: 0",
+         "bo: 0"
+        ],
+        "sales still refundable": [
+         "sale 1: ana, 500"
+        ],
+        "last cash handed back": "none"
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "card balances": [
+         "ana: 1700",
+         "bo: 0"
+        ],
+        "bonus credit on card": [
+         "ana: 0",
+         "bo: 0"
+        ],
+        "sales still refundable": [
+         "sale 1: ana, 500"
+        ],
+        "last cash handed back": "none"
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "refund",
+      {
+       "sale": 1,
+       "cents": 200
+      }
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "card balances": [
+         "ana: 1900",
+         "bo: 0"
+        ],
+        "bonus credit on card": [
+         "ana: 0",
+         "bo: 0"
+        ],
+        "sales still refundable": [
+         "sale 1: ana, 300"
+        ],
+        "last cash handed back": "none"
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "card balances": [
+         "ana: 1900",
+         "bo: 0"
+        ],
+        "bonus credit on card": [
+         "ana: 200",
+         "bo: 0"
+        ],
+        "sales still refundable": [
+         "sale 1: ana, 300"
+        ],
+        "last cash handed back": "none"
+       }
+      }
+     ]
+    }
+   ],
+   "headline": "Ana gets the 2.00 refund as cashable paid credit; otherwise it would return as bonus that can't be cashed out.",
+   "matters": 4
+  }
+ ],
+ "defects": [],
+ "discarded": [],
+ "harness": "\n\n# ---- harness written by Your Call: how it drives and watches this module ----\nACTIONS = {\n    \"top_up\": {\"customer\": [\"ana\", \"bo\"], \"cents\": [500, 1999, 2000]},\n    \"buy\": {\"customer\": [\"ana\", \"bo\"], \"cents\": [500, 2000, 2200]},\n    \"cash_out\": {\"customer\": [\"ana\", \"bo\"]},\n    \"refund\": {\"sale\": [1, 2], \"cents\": [200, 500, 2000]},\n}\n\n\ndef setup(db):\n    db.execute(\n        \"CREATE TABLE moves (id INTEGER PRIMARY KEY, name TEXT, customer TEXT, sale INTEGER, cents INTEGER)\"\n    )\n\n\ndef _apply_move(desk, name, customer, sale, cents):\n    if name == \"top_up\":\n        return desk.top_up(customer, cents)\n    if name == \"buy\":\n        return desk.buy(customer, cents)\n    if name == \"cash_out\":\n        return desk.cash_out(customer)\n    if sale not in desk.purchases:\n        raise ValueError(\"no such sale\")\n    return desk.refund(sale, cents)\n\n\ndef _replay(db):\n    desk = CardDesk()\n    last_cash_out = \"none\"\n    for name, customer, sale, cents in db.execute(\n        \"SELECT name, customer, sale, cents FROM moves ORDER BY id\"\n    ).fetchall():\n        result = _apply_move(desk, name, customer, sale, cents)\n        if name == \"cash_out\":\n            last_cash_out = f\"{customer}: {result}\"\n    return desk, last_cash_out\n\n\ndef _record_move(db, name, customer=None, sale=None, cents=None):\n    desk, _ = _replay(db)\n    _apply_move(desk, name, customer, sale, cents)\n    db.execute(\n        \"INSERT INTO moves (name, customer, sale, cents) VALUES (?, ?, ?, ?)\",\n        (name, customer, sale, cents),\n    )\n\n\ndef top_up(db, customer, cents):\n    _record_move(db, \"top_up\", customer=customer, cents=cents)\n\n\ndef buy(db, customer, cents):\n    _record_move(db, \"buy\", customer=customer, cents=cents)\n\n\ndef cash_out(db, customer):\n    _record_move(db, \"cash_out\", customer=customer)\n\n\ndef refund(db, sale, cents):\n    _record_move(db, \"refund\", sale=sale, cents=cents)\n\n\ndef observe(db):\n    desk, last_cash_out = _replay(db)\n    customers = ACTIONS[\"top_up\"][\"customer\"]\n    return {\n        \"card balances\": [f\"{c}: {desk.balance(c)}\" for c in customers],\n        \"bonus credit on card\": [f\"{c}: {desk.bonus.get(c, 0)}\" for c in customers],\n        \"sales still refundable\": [\n            f\"sale {number}: {p.customer}, {p.from_paid + p.from_bonus}\"\n            for number, p in desk.purchases.items()\n        ],\n        \"last cash handed back\": last_cash_out,\n    }\n",
+ "existing_test_failures": [],
+ "seconds": 38.7
+}

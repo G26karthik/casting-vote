@@ -1,0 +1,5 @@
+- Scores run from 0 to 100.
+- Every assignment that has been added counts. One with no score recorded counts as 0, and that 0 may be the score that is dropped.
+- If there is only one assignment, nothing is dropped.
+- The class average is the average of the students' averages.
+- Averages are rounded to one decimal place.

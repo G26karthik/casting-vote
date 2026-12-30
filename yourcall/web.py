@@ -12,13 +12,22 @@ EXAMPLES, STATIC = ROOT / "examples", Path(__file__).parent / "static"
 DATA = Path(os.environ.get("YC_DATA", ROOT / "data"))
 MAX_MOVES, MAX_BODY = 40, 20_000
 lock = threading.Lock()
+busy = threading.BoundedSemaphore(6)  # each request runs code; a burst must queue, not fork-bomb a small Sprite
 
 
 def load_cases(owner=False):
     """Public examples, plus (for the owner only) the decisions found in their own repository."""
-    folders = sorted(EXAMPLES.iterdir()) + sorted((EXAMPLES / "unseen").glob("*"))
     if owner and (DATA / "cases").is_dir():
-        folders = sorted((DATA / "cases").iterdir(), key=lambda p: -p.stat().st_mtime) + folders
+        return {**read_cases(sorted((DATA / "cases").iterdir(), key=lambda p: -p.stat().st_mtime)), **examples()}
+    return examples()
+
+
+@functools.lru_cache(maxsize=1)
+def examples():  # shipped with the code, so they never change while the server runs
+    return read_cases(sorted(EXAMPLES.iterdir()) + sorted((EXAMPLES / "unseen").glob("*")))
+
+
+def read_cases(folders):
     cases = {}
     for folder in folders:
         if (folder / "recorded.json").exists():
@@ -77,7 +86,7 @@ def run_both(built_src, rival_src, moves):
 
 def lookup(body, owner):
     c = load_cases(owner)[body["case"]]
-    q = int(body["q"])
+    q = int(body["q"])  # examples() is shared between requests: read it, never change it
     if q < 0:
         raise ValueError("no such question")
     question = c["recorded"]["questions"][q]
@@ -163,18 +172,29 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= MAX_BODY:
                 return self.send(413, {"error": "request too large"})
             body = json.loads(self.rfile.read(length))
-            if self.path == "/api/run":
-                return self.send(200, run(body, self.owner()))
-            if self.path == "/api/decide":
-                return self.send(200, decide(body, self.owner()))
-            self.send(404, {"error": "not found"})
+            handler = {"/api/run": run, "/api/decide": decide}.get(self.path)
+            if not handler:
+                return self.send(404, {"error": "not found"})
+            if not busy.acquire(timeout=15):
+                return self.send(503, {"error": "busy with other visitors, try again in a moment"})
+            try:
+                result = handler(body, self.owner())
+            finally:
+                busy.release()
+            self.send(200, result)
         except (ValueError, KeyError, TypeError, IndexError) as e:
             self.send(400, {"error": str(e)})
 
 
 def serve(port=8080):
-    for cid, c in load_cases().items():  # warm the action lists so the first visitor does not wait
-        public_case(cid, c)
+    def warm():  # fetch the action lists so the first visitor does not wait
+        for cid, c in load_cases().items():
+            try:
+                public_case(cid, c)
+            except ValueError as e:  # a universe still asleep; the first request will try again
+                print("warm-up:", e)
+                return
+    threading.Thread(target=warm, daemon=True).start()
     print(f"Your Call on http://localhost:{port}")
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
 

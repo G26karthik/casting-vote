@@ -1,0 +1,3 @@
+- All amounts are whole cents.
+- Top-ups of 20.00 or more earn 10% bonus credit.
+- Bonus credit is spent before paid credit and can never be cashed out.
