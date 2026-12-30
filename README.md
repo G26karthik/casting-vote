@@ -6,9 +6,11 @@ I asked for freed dinner seats to go to the waitlist. It did that, and the tests
 line, one seat came free, and the code quietly gave it to the solo guest behind them. Maybe that's right. It's my
 call, and nobody asked me.
 
-Both readings pass the tests. That is a tie, and tests cannot break it. Casting Vote watches the changes I hand to coding
-agents, finds the choices they made that I never made, shows me the shortest thing that happens differently, and turns
-my deciding vote into a test that stops the next agent undoing it.
+Both readings pass the tests. That is a tie, and tests cannot break it. Casting Vote watches the commits my coding agents
+push, finds a choice they made that I never made, shows me a small example where the outcomes differ, and turns my
+deciding vote into a test that flags a later commit bringing back what I turned down.
+
+It runs after a push. It warns; it does not block a merge.
 
 <!-- DEMO: public URL and video go here at submission -->
 
@@ -19,11 +21,21 @@ On a schedule, on a Fly Sprite:
 1. Reads new commits from a GitHub repository.
 2. Reads my written house rules from a file in Box.
 3. Asks Claude for the version another sensible owner would have wanted.
-4. Runs both versions on two sealed Sprites and searches for moves where they differ.
+4. Searches, on a sealed Sprite, for moves where the two versions differ, then replays that example on two Sprites.
 5. Comments on the commit: a broken written rule, one question, or nothing.
-6. When I vote, keeps the answer as a test, files a copy in Box, and stops any later commit that undoes it.
+6. When I vote, keeps the answer as a test and files a copy in Box.
+7. On every later commit, runs that test.
 
-The page shows that history under "What it did on its own".
+A saved vote speaks only about what the two readings disagreed on. A later commit can land three ways:
+
+| The later commit gives | It says |
+|---|---|
+| what I chose | nothing |
+| exactly what I turned down | **flagged**: this brings back what you turned down |
+| anything else on that point (someone silently dropped, say) | **worth a look** |
+
+A failed or unfinished check is reported as that, never as quiet, and is retried up to three times.
+The page shows the history under "What it did on its own".
 
 ## Where Fly comes in
 
@@ -61,51 +73,54 @@ To make new ones you need a model: by default the Claude Code CLI, or set `CV_LL
 
 ## How it works
 
-1. **Read the change.** Request (the commit message), written rules, the code before and after, the tests.
+1. **Read the change.** Request (the commit message), written rules, the code before and after, the tests. If the tests
+   do not pass, or none run, it says so and compares nothing.
 2. **Drive it.** If the module has no list of actions, the model writes a small harness. It is checked (every action
    runs, the same moves give the same result, something observable changes) and shown to you.
 3. **Propose a rival.** The model writes the version another sensible owner would have wanted, as small edits that
    still pass your tests.
-4. **Prove it.** Plain code, not the model, searches move sequences breadth-first through both versions until they
-   behave differently. No difference, no question. Within the exhaustive bound the first one found is a shortest one;
-   past it, random search takes over and the page says so.
+4. **Prove it.** Plain code, not the model, searches move sequences until the two versions behave differently. No
+   difference, no question. Where it is affordable, every shorter sequence is then replayed from scratch before the
+   page calls the example shortest.
 5. **Check the writing.** A written rule only settles a question if the quoted sentence really exists in your files,
    speaks to the point, and one side obeys it while the other does not.
-6. **Remember.** Your choice becomes a self-contained test. A later change is stopped only if the behaviour you turned
-   down comes back; the same moves in other orders are checked too and reported as "worth a look". Candidates your
-   answer already covers are not asked again.
+6. **Remember.** Your choice becomes a self-contained test. It is saved only if your existing tests pass on the version
+   you chose, the new test passes there and fails on the other, and a second run agrees. A newer vote that reverses an
+   older one replaces it.
 
 The model only ever proposes. Everything you are told about behaviour comes from running the code.
 
 ## Does it find things, and does it keep quiet?
 
-Cases were written by separate agents that never saw the tool, and the code was frozen before each first run.
-
-First run of each set, on code that had never seen it (one run each):
+**Finding questions.** Cases were written by separate agents that never saw the tool, and the code of the time was
+frozen before each first run. These are small sets, one run each, on two different earlier versions.
 
 | Cases | Open decisions found | Control cases left alone | Plain text review by the same model |
 |---|---|---|---|
-| 12 changes written to the harness interface | 6 of 6 (1 wrongly labelled "breaks your rule") | 6 of 6 | found 6 of 6, also asked on 2 of 6 controls |
+| 12 changes written to the harness interface | 6 of 6 (1 of them wrongly labelled "breaks your rule") | 6 of 6 | found 6 of 6, also asked on 2 of 6 controls |
 | 6 ordinary modules, harness written by the agent | 4 of 4 | 2 of 2 | found 4 of 4, asked on 0 of 2 controls |
 
-So a good text review finds these questions too. What Casting Vote adds is that each question comes with moves you can run,
-silence when nothing behaves differently, and a test that keeps your answer.
+**Keeping an answer.** A separate agent that never saw the tool wrote 12 later commits against three decisions and
+labelled them before anything ran. All 12 were written to pass the existing tests.
 
-Rerunning all 18 on the final code (no longer blind) gave the same counts. An intermediate version did worse: it
-trusted the model's own claim that a rule was broken and mislabelled two open questions. Every such claim now has to
-pass the same independent check as the rest.
+| Later commit | Saved test | Plain text review given the same decision |
+|---|---|---|
+| 4 bring back the rejected behaviour | flagged 4 | named 4 |
+| 4 are harmless | quiet on 4 | named 4 |
+| 4 do something else | said "worth a look" on 2, "flagged" on 1, missed 1 | named 3 |
 
-Discovery took 5 to 140 seconds per change. All 18 cases are on the page under "changes it had never seen".
+The miss only misbehaves when there is a second photo in the folder, which the example never had. The disagreement
+left out a part with exactly zero stock, which is what the owner turned down in that exact situation.
 
-The generated tests are checked mechanically: each passes on the chosen version, fails on the other, and the old tests
-still pass.
+So on this set a good text review does about as well. What the saved test adds: it runs the code, costs no model call,
+gives the same answer every time, and can be read.
 
 ## Limits
 
 - Small, deterministic, stdlib-only Python. No network, clock or randomness in the code under test.
-- "No difference found" means none within the search bound shown on the page, not a proof of equivalence.
+- It reviews commits after they are pushed. It does not block anything.
+- A saved test pins one example and its reorderings, not every case your sentence about it might cover.
+- "No difference found" means none within the search bound, not a proof of equivalence.
 - The harness is model-written. It can hide a difference by watching too little, so read it.
-- A test pins the examples it was made from, not every case your sentence about it might cover.
-- The model can propose nothing and miss a real decision. A plain text review by the same model raises many of the same
-  questions; what this adds is the proof, the silence when there is nothing to show, and the test.
+- The model can propose nothing and miss a real decision.
 - The code fence on model-written code is a first line only. The sealed Sprite is the real boundary.
