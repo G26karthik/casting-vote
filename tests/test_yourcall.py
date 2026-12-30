@@ -1,4 +1,5 @@
-import json, os, sys, tempfile, unittest
+import json, os, sys, tempfile, threading, unittest, urllib.error, urllib.request
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -60,7 +61,46 @@ class Safety(unittest.TestCase):
                 web.checked_moves(actions, bad)
 
 
+class Universes(unittest.TestCase):
+    def test_the_two_worlds_run_on_separate_servers(self):
+        servers = [ThreadingHTTPServer(("127.0.0.1", 0), sandbox.Universe) for _ in range(2)]
+        for s in servers:
+            s.RequestHandlerClass.log_message = lambda *a: None
+            threading.Thread(target=s.serve_forever, daemon=True).start()
+        env = {"YC_UNIVERSE_A": f"http://127.0.0.1:{servers[0].server_port}",
+               "YC_UNIVERSE_B": f"http://127.0.0.1:{servers[1].server_port}", "YC_UNIVERSE_TOKEN": "t0k"}
+        os.environ.update(env)
+        try:
+            trace = web.run_both(APP, STRICT, [["join", {"name": "Ana", "size": 2}], ["cancel", {"seats": 1}]])
+            self.assertEqual(len(trace), 3)
+            with self.assertRaises(ValueError):
+                urllib_post(env["YC_UNIVERSE_A"] + "/actions", {"src": APP})
+        finally:
+            for key in env:
+                os.environ.pop(key, None)
+            for s in servers:
+                s.shutdown()
+                s.server_close()
+
+
+def urllib_post(url, payload):
+    """A caller without the universe token must be turned away."""
+    try:
+        urllib.request.urlopen(urllib.request.Request(url, json.dumps(payload).encode()), timeout=10)
+    except urllib.error.HTTPError as e:
+        raise ValueError(e.code) from e
+
+
 class Page(unittest.TestCase):
+    def test_every_recorded_decision_on_the_page_becomes_a_test_that_separates_the_two(self):
+        for cid, case in web.load_cases().items():
+            for q in range(len(case["recorded"]["questions"])):
+                for choice, other in (("built", "rival"), ("rival", "built")):
+                    out = web.decide({"case": cid, "q": q, "choice": choice}, owner=False)
+                    self.assertEqual(out["results"][choice], [], f"{cid} q{q} {choice}")
+                    self.assertTrue(out["results"][other], f"{cid} q{q} {choice}")
+                    self.assertEqual(out["original_failures"], [], f"{cid} q{q} {choice}")
+
     def test_recorded_example_replays_and_decides_without_saving_for_visitors(self):
         case = web.public_case("dinner", web.load_cases()["dinner"])
         self.assertTrue(case["questions"])

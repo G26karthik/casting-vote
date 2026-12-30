@@ -1,0 +1,154 @@
+{
+ "questions": [
+  {
+   "question": "When identical files exist, should the first uploaded or the latest uploaded copy survive?",
+   "built": "Keeps the first uploaded copy; permanently deletes later ones.",
+   "rival": "Keep the latest uploaded copy, with its name and folder.",
+   "rival_src": "\"\"\"Shared file drive.\"\"\"\n\nFOLDERS = [\"Inbox\", \"Photos\", \"Backup\"]\nNAMES = [\"beach.jpg\", \"scan.pdf\"]\nPATHS = [f\"{folder}/{name}\" for folder in FOLDERS for name in NAMES]\n\nACTIONS = {\n    \"upload\": {\"folder\": FOLDERS, \"name\": NAMES, \"content\": [\"sunset picture\", \"dentist bill\"]},\n    \"remove\": {\"path\": PATHS},\n    \"remove_duplicates\": {},\n}\n\n\ndef setup(db):\n    db.execute(\"CREATE TABLE files (id INTEGER PRIMARY KEY, path TEXT UNIQUE, content TEXT)\")\n\n\ndef upload(db, folder, name, content):\n    path = f\"{folder}/{name}\"\n    if db.execute(\"SELECT 1 FROM files WHERE path = ?\", (path,)).fetchone():\n        raise ValueError(f\"{path} already exists\")\n    db.execute(\"INSERT INTO files (path, content) VALUES (?, ?)\", (path, content))\n    return path\n\n\ndef remove(db, path):\n    if db.execute(\"DELETE FROM files WHERE path = ?\", (path,)).rowcount == 0:\n        raise ValueError(f\"{path} does not exist\")\n\n\ndef remove_duplicates(db):\n    cursor = db.execute(\n        \"DELETE FROM files WHERE id NOT IN (SELECT MAX(id) FROM files GROUP BY content)\"\n    )\n    return cursor.rowcount\n\n\ndef observe(db):\n    rows = db.execute(\"SELECT path, content FROM files ORDER BY path\")\n    return {\"files\": {path: content for path, content in rows}}\n",
+   "sequence": [
+    [
+     "upload",
+     {
+      "folder": "Inbox",
+      "name": "beach.jpg",
+      "content": "sunset picture"
+     }
+    ],
+    [
+     "upload",
+     {
+      "folder": "Inbox",
+      "name": "scan.pdf",
+      "content": "sunset picture"
+     }
+    ],
+    [
+     "remove_duplicates",
+     {}
+    ]
+   ],
+   "trace": [
+    {
+     "action": null,
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "files": {}
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "files": {}
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "upload",
+      {
+       "folder": "Inbox",
+       "name": "beach.jpg",
+       "content": "sunset picture"
+      }
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": "Inbox/beach.jpg",
+       "state": {
+        "files": {
+         "Inbox/beach.jpg": "sunset picture"
+        }
+       }
+      },
+      {
+       "status": "ok",
+       "value": "Inbox/beach.jpg",
+       "state": {
+        "files": {
+         "Inbox/beach.jpg": "sunset picture"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "upload",
+      {
+       "folder": "Inbox",
+       "name": "scan.pdf",
+       "content": "sunset picture"
+      }
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": "Inbox/scan.pdf",
+       "state": {
+        "files": {
+         "Inbox/beach.jpg": "sunset picture",
+         "Inbox/scan.pdf": "sunset picture"
+        }
+       }
+      },
+      {
+       "status": "ok",
+       "value": "Inbox/scan.pdf",
+       "state": {
+        "files": {
+         "Inbox/beach.jpg": "sunset picture",
+         "Inbox/scan.pdf": "sunset picture"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "remove_duplicates",
+      {}
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": 1,
+       "state": {
+        "files": {
+         "Inbox/beach.jpg": "sunset picture"
+        }
+       }
+      },
+      {
+       "status": "ok",
+       "value": 1,
+       "state": {
+        "files": {
+         "Inbox/scan.pdf": "sunset picture"
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "bounds": {
+    "states": 133,
+    "depth": 3,
+    "exhaustive": true,
+    "walks": 0
+   },
+   "headline": "A user who uploaded beach.jpg, then identical scan.pdf, keeps only beach.jpg in one version and only scan.pdf in the other.",
+   "matters": 3
+  }
+ ],
+ "defects": [],
+ "discarded": [],
+ "rule_breaks": [],
+ "existing_test_failures": [],
+ "seconds": 14.7
+}

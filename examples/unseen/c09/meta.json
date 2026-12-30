@@ -1,0 +1,6 @@
+{
+ "title": "Dinner poll",
+ "group": "unseen",
+ "hook": "“Loading the results page is slow for the big polls because we count votes one by one in Python, twice. Let the database do the counting.”",
+ "sub": "The request, word for word. The change was written by a separate evaluator who never saw Your Call, and this is the first run, unedited."
+}

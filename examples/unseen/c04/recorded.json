@@ -1,0 +1,191 @@
+{
+ "questions": [
+  {
+   "question": "If a dose is taken late or early, should later due times shift with it, or stay on the original timetable?",
+   "built": "Next dose is one full interval after the dose actually taken.",
+   "rival": "Keep the timetable from the first hour; a dose never shifts it.",
+   "rival_src": "\"\"\"Medicine log for one patient. Time is counted in whole hours.\"\"\"\n\nMEDICINES = [(\"Antibiotic\", 8, 8), (\"Painkiller\", 6, 10)]\n\nACTIONS = {\n    \"take\": {\"medicine\": [\"Antibiotic\", \"Painkiller\"]},\n    \"pass_time\": {\"hours\": [1, 2, 6, 8]},\n}\n\n\ndef setup(db):\n    db.execute(\"CREATE TABLE clock (hour INTEGER)\")\n    db.execute(\"INSERT INTO clock VALUES (0)\")\n    db.execute(\"CREATE TABLE medicines (name TEXT PRIMARY KEY, every INTEGER, next_due INTEGER)\")\n    db.execute(\"CREATE TABLE doses (medicine TEXT, hour INTEGER, UNIQUE (medicine, hour))\")\n    db.executemany(\"INSERT INTO medicines VALUES (?, ?, ?)\", MEDICINES)\n\n\ndef now(db):\n    return db.execute(\"SELECT hour FROM clock\").fetchone()[0]\n\n\ndef pass_time(db, hours):\n    db.execute(\"UPDATE clock SET hour = hour + ?\", (hours,))\n\n\ndef take(db, medicine):\n    hour = now(db)\n    if db.execute(\"SELECT 1 FROM doses WHERE medicine = ? AND hour = ?\", (medicine, hour)).fetchone():\n        raise ValueError(f\"{medicine} is already logged for hour {hour}\")\n    db.execute(\"INSERT INTO doses VALUES (?, ?)\", (medicine, hour))\n    db.execute(\"UPDATE medicines SET next_due = next_due + every * (MAX(0, (? - next_due) / every) + 1) WHERE name = ?\", (hour, medicine))\n\n\ndef observe(db):\n    doses = db.execute(\"SELECT medicine, hour FROM doses ORDER BY hour, medicine\")\n    return {\n        \"hour\": now(db),\n        \"taken\": [f\"{medicine} at hour {hour}\" for medicine, hour in doses],\n        \"next dose due at hour\": dict(db.execute(\"SELECT name, next_due FROM medicines ORDER BY name\")),\n    }\n",
+   "sequence": [
+    [
+     "take",
+     {
+      "medicine": "Antibiotic"
+     }
+    ]
+   ],
+   "trace": [
+    {
+     "action": null,
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "hour": 0,
+        "taken": [],
+        "next dose due at hour": {
+         "Antibiotic": 8,
+         "Painkiller": 10
+        }
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "hour": 0,
+        "taken": [],
+        "next dose due at hour": {
+         "Antibiotic": 8,
+         "Painkiller": 10
+        }
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "take",
+      {
+       "medicine": "Antibiotic"
+      }
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "hour": 0,
+        "taken": [
+         "Antibiotic at hour 0"
+        ],
+        "next dose due at hour": {
+         "Antibiotic": 8,
+         "Painkiller": 10
+        }
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "hour": 0,
+        "taken": [
+         "Antibiotic at hour 0"
+        ],
+        "next dose due at hour": {
+         "Antibiotic": 16,
+         "Painkiller": 10
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "bounds": {
+    "states": 1,
+    "depth": 1,
+    "exhaustive": true,
+    "walks": 0
+   },
+   "headline": "A patient who takes Antibiotic at hour 0 is told the next dose is due at hour 8 instead of 16.",
+   "matters": 5
+  },
+  {
+   "question": "If a medicine is taken before its prescribed first hour, can the next dose fall due before that first hour?",
+   "built": "Yes: Painkiller taken at hour 2 shows next due at 8.",
+   "rival": "Never show a next dose earlier than the prescribed first hour.",
+   "rival_src": "\"\"\"Medicine log for one patient. Time is counted in whole hours.\"\"\"\n\nMEDICINES = [(\"Antibiotic\", 8, 8), (\"Painkiller\", 6, 10)]\n\nACTIONS = {\n    \"take\": {\"medicine\": [\"Antibiotic\", \"Painkiller\"]},\n    \"pass_time\": {\"hours\": [1, 2, 6, 8]},\n}\n\n\ndef setup(db):\n    db.execute(\"CREATE TABLE clock (hour INTEGER)\")\n    db.execute(\"INSERT INTO clock VALUES (0)\")\n    db.execute(\"CREATE TABLE medicines (name TEXT PRIMARY KEY, every INTEGER, next_due INTEGER)\")\n    db.execute(\"CREATE TABLE doses (medicine TEXT, hour INTEGER, UNIQUE (medicine, hour))\")\n    db.executemany(\"INSERT INTO medicines VALUES (?, ?, ?)\", MEDICINES)\n\n\ndef now(db):\n    return db.execute(\"SELECT hour FROM clock\").fetchone()[0]\n\n\ndef pass_time(db, hours):\n    db.execute(\"UPDATE clock SET hour = hour + ?\", (hours,))\n\n\ndef take(db, medicine):\n    hour = now(db)\n    if db.execute(\"SELECT 1 FROM doses WHERE medicine = ? AND hour = ?\", (medicine, hour)).fetchone():\n        raise ValueError(f\"{medicine} is already logged for hour {hour}\")\n    db.execute(\"INSERT INTO doses VALUES (?, ?)\", (medicine, hour))\n    first_hour = {name: first for name, _, first in MEDICINES}[medicine]\n    db.execute(\"UPDATE medicines SET next_due = MAX(? + every, ?) WHERE name = ?\", (hour, first_hour, medicine))\n\n\ndef observe(db):\n    doses = db.execute(\"SELECT medicine, hour FROM doses ORDER BY hour, medicine\")\n    return {\n        \"hour\": now(db),\n        \"taken\": [f\"{medicine} at hour {hour}\" for medicine, hour in doses],\n        \"next dose due at hour\": dict(db.execute(\"SELECT name, next_due FROM medicines ORDER BY name\")),\n    }\n",
+   "sequence": [
+    [
+     "take",
+     {
+      "medicine": "Painkiller"
+     }
+    ]
+   ],
+   "trace": [
+    {
+     "action": null,
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "hour": 0,
+        "taken": [],
+        "next dose due at hour": {
+         "Antibiotic": 8,
+         "Painkiller": 10
+        }
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "hour": 0,
+        "taken": [],
+        "next dose due at hour": {
+         "Antibiotic": 8,
+         "Painkiller": 10
+        }
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "take",
+      {
+       "medicine": "Painkiller"
+      }
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "hour": 0,
+        "taken": [
+         "Painkiller at hour 0"
+        ],
+        "next dose due at hour": {
+         "Antibiotic": 8,
+         "Painkiller": 6
+        }
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "hour": 0,
+        "taken": [
+         "Painkiller at hour 0"
+        ],
+        "next dose due at hour": {
+         "Antibiotic": 8,
+         "Painkiller": 10
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "bounds": {
+    "states": 1,
+    "depth": 1,
+    "exhaustive": true,
+    "walks": 0
+   },
+   "headline": "A patient who takes Painkiller at hour 0 is told the next dose is due at hour 6 instead of 10.",
+   "matters": 5
+  }
+ ],
+ "defects": [],
+ "discarded": [],
+ "rule_breaks": [],
+ "existing_test_failures": [],
+ "seconds": 38.2
+}

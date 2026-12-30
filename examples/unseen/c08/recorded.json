@@ -1,0 +1,172 @@
+{
+ "questions": [
+  {
+   "question": "When a member renews with unused credits, should those credits carry over or expire?",
+   "built": "Unused credits are lost; renewal resets the balance to plan amount.",
+   "rival": "Unused credits carry over, with the new ones added on top.",
+   "rival_src": "\"\"\"Story club memberships.\"\"\"\n\nMEMBERS = {\"Pia\": \"Basic\", \"Quinn\": \"Plus\"}\nCREDITS = {\"Basic\": 1, \"Plus\": 3}\n\nACTIONS = {\n    \"renew\": {\"member\": list(MEMBERS)},\n    \"get_audiobook\": {\"member\": list(MEMBERS)},\n}\n\n\ndef setup(db):\n    db.execute(\n        \"CREATE TABLE members (name TEXT PRIMARY KEY, plan TEXT, months INTEGER DEFAULT 0,\"\n        \" credits INTEGER DEFAULT 0, audiobooks INTEGER DEFAULT 0)\"\n    )\n    db.executemany(\"INSERT INTO members (name, plan) VALUES (?, ?)\", MEMBERS.items())\n\n\ndef renew(db, member):\n    plan = db.execute(\"SELECT plan FROM members WHERE name = ?\", (member,)).fetchone()[0]\n    db.execute(\n        \"UPDATE members SET months = months + 1, credits = credits + ? WHERE name = ?\",\n        (CREDITS[plan], member),\n    )\n\n\ndef get_audiobook(db, member):\n    credits = db.execute(\"SELECT credits FROM members WHERE name = ?\", (member,)).fetchone()[0]\n    if credits < 1:\n        raise ValueError(f\"{member} has no credits\")\n    db.execute(\n        \"UPDATE members SET credits = credits - 1, audiobooks = audiobooks + 1 WHERE name = ?\",\n        (member,),\n    )\n\n\ndef observe(db):\n    rows = db.execute(\"SELECT name, plan, months, credits, audiobooks FROM members ORDER BY name\")\n    return {\n        name: {\"plan\": plan, \"months paid\": months, \"credits\": credits, \"audiobooks\": audiobooks}\n        for name, plan, months, credits, audiobooks in rows\n    }\n",
+   "sequence": [
+    [
+     "renew",
+     {
+      "member": "Pia"
+     }
+    ],
+    [
+     "renew",
+     {
+      "member": "Pia"
+     }
+    ]
+   ],
+   "trace": [
+    {
+     "action": null,
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "Pia": {
+         "plan": "Basic",
+         "months paid": 0,
+         "credits": 0,
+         "audiobooks": 0
+        },
+        "Quinn": {
+         "plan": "Plus",
+         "months paid": 0,
+         "credits": 0,
+         "audiobooks": 0
+        }
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "Pia": {
+         "plan": "Basic",
+         "months paid": 0,
+         "credits": 0,
+         "audiobooks": 0
+        },
+        "Quinn": {
+         "plan": "Plus",
+         "months paid": 0,
+         "credits": 0,
+         "audiobooks": 0
+        }
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "renew",
+      {
+       "member": "Pia"
+      }
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "Pia": {
+         "plan": "Basic",
+         "months paid": 1,
+         "credits": 1,
+         "audiobooks": 0
+        },
+        "Quinn": {
+         "plan": "Plus",
+         "months paid": 0,
+         "credits": 0,
+         "audiobooks": 0
+        }
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "Pia": {
+         "plan": "Basic",
+         "months paid": 1,
+         "credits": 1,
+         "audiobooks": 0
+        },
+        "Quinn": {
+         "plan": "Plus",
+         "months paid": 0,
+         "credits": 0,
+         "audiobooks": 0
+        }
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "renew",
+      {
+       "member": "Pia"
+      }
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "Pia": {
+         "plan": "Basic",
+         "months paid": 2,
+         "credits": 1,
+         "audiobooks": 0
+        },
+        "Quinn": {
+         "plan": "Plus",
+         "months paid": 0,
+         "credits": 0,
+         "audiobooks": 0
+        }
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "Pia": {
+         "plan": "Basic",
+         "months paid": 2,
+         "credits": 2,
+         "audiobooks": 0
+        },
+        "Quinn": {
+         "plan": "Plus",
+         "months paid": 0,
+         "credits": 0,
+         "audiobooks": 0
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "bounds": {
+    "states": 3,
+    "depth": 2,
+    "exhaustive": true,
+    "walks": 0
+   },
+   "headline": "Pia, a Basic member who renews twice without spending, ends with 1 credit instead of 2 because the unused one is lost.",
+   "matters": 4
+  }
+ ],
+ "defects": [],
+ "discarded": [],
+ "rule_breaks": [],
+ "existing_test_failures": [],
+ "seconds": 15.4
+}

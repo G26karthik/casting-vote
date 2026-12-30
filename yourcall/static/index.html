@@ -60,6 +60,7 @@ footer{font-size:13px;color:var(--soft);margin-top:30px}
 <main>
   <header><b>YOUR CALL</b><span id="mode">The two versions were found earlier by the agent. Every move you make runs both, live.</span></header>
   <nav class="row chips" id="examples" aria-label="Examples" style="margin-top:18px"></nav>
+  <details id="unseen"><summary>12 changes it had never seen: where it asked, and where it kept quiet</summary><nav class="row chips" id="unseenList" style="margin-top:10px"></nav></details>
   <h1 id="hook">Waking up…</h1>
   <p class="sub" id="sub"></p>
   <nav class="row chips" id="calls" aria-label="Decisions waiting for you"></nav>
@@ -103,7 +104,7 @@ async function api(path, body, wait = () => say("idle", "Waking the two computer
 const say = (kind, text) => { $("banner").className = "banner " + kind; $("banner").textContent = text; };
 const oops = e => say("idle", "That did not work: " + e.message + ". Press the button again.");
 
-const label = ([action, params]) => (c.meta.labels?.[action] || action + " " + JSON.stringify(params))
+const label = ([action, params]) => (c.meta.labels?.[action] || [action.replace(/_/g, " "), Object.values(params).join(", ")].filter(Boolean).join(": "))
   .replace(/\{(\w+)\}/g, (_, k) => params[k]);
 
 const person = '<svg viewBox="0 0 16 22" aria-hidden="true"><circle cx="8" cy="5" r="4.4" fill="currentColor"/><path d="M0 22c0-7 3.5-10.5 8-10.5S16 15 16 22Z" fill="currentColor"/></svg>';
@@ -117,14 +118,14 @@ function item(text, diff) {
 function zone(key, value, other) {
   const diff = JSON.stringify(value) !== JSON.stringify(other);
   let html;
-  if (Number.isInteger(value) && value >= 0 && value <= 12)
+  if (/seat/i.test(key) && Number.isInteger(value) && value >= 0 && value <= 12)
     html = '<span class="row' + (diff ? " diffnum" : "") + '" style="gap:6px" role="img" aria-label="' + value + '">' + (value ? chair.repeat(value) : '<span class="none">none</span>') + "</span>";
   else if (Array.isArray(value) || (value && typeof value === "object")) {
     const list = x => Array.isArray(x) ? x.map(v => typeof v === "string" ? v : JSON.stringify(v))
       : Object.entries(x || {}).map(([k, v]) => k + ": " + (typeof v === "string" ? v : JSON.stringify(v)));
     const theirs = list(other);
     html = list(value).map(v => item(v, !theirs.includes(v))).join("") || '<span class="none">empty</span>';
-  } else html = item(String(value), diff);
+  } else html = item(String(value ?? "nothing"), diff);
   return '<div class="zone"><span>' + esc(key) + '</span><div class="items">' + html + "</div></div>";
 }
 function draw(pair) {
@@ -227,15 +228,29 @@ function playground() {
 
 function open(id) {
   c = cases.find(x => x.id === id) || cases[0];
-  $("examples").innerHTML = cases.length > 1 ? cases.map(x => '<button data-e="' + esc(x.id) + '" aria-pressed="' + (x === c) + '">' + esc(x.meta.title) + "</button>").join("") : "";
-  $("examples").querySelectorAll("button").forEach(b => b.onclick = () => { history.replaceState(null, "", "?case=" + b.dataset.e); open(b.dataset.e); });
+  const chip = x => '<button data-e="' + esc(x.id) + '" aria-pressed="' + (x === c) + '">' + (x.meta.group ? (x.questions.length ? "● " : "○ ") : "") + esc(x.meta.title) + "</button>";
+  $("examples").innerHTML = cases.filter(x => !x.meta.group).map(chip).join("");
+  $("unseenList").innerHTML = cases.filter(x => x.meta.group).map(chip).join("") + '<p class="story" style="width:100%">● asked you something · ○ stayed quiet</p>';
+  $("unseen").hidden = !cases.some(x => x.meta.group);
+  document.querySelectorAll("[data-e]").forEach(b => b.onclick = () => { history.replaceState(null, "", "?case=" + b.dataset.e); open(b.dataset.e); });
   $("hook").textContent = c.meta.hook; $("sub").textContent = c.meta.sub;
-  if (!c.questions.length) { $("question").textContent = "Nothing to ask you about this one."; $("worlds").innerHTML = $("controls").innerHTML = $("calls").innerHTML = $("story").textContent = ""; $("call").hidden = true; return say("same", "No difference worth your attention was found."); }
+  $("play").open = false;
+  const quiet = !c.questions.length;
+  $("play").hidden = quiet;
+  if (quiet) {
+    seen++;  // drop any answer still on its way from the previous example
+    $("question").textContent = "Nothing to ask you about this one.";
+    $("worlds").innerHTML = $("controls").innerHTML = $("calls").innerHTML = $("story").textContent = "";
+    $("call").hidden = true;
+    $("proof").innerHTML = "<p><b>Written rules:</b></p><pre>" + esc(c.rules) + "</pre>" +
+      (c.discarded.length ? "<ul>" + c.discarded.map(d => "<li>" + esc(d.question) + " <i>(" + esc(d.why) + ")</i></li>").join("") + "</ul>" : "");
+    return say("same", "It stayed quiet. Nothing consequential was left open by this change.");
+  }
   playground(); pick(0);
 }
 
 api("/api/cases").then(all => {
-  cases = all.sort((a, b) => (a.id === "dinner" ? -1 : b.id === "dinner" ? 1 : 0));
+  cases = all.sort((a, b) => (a.id === "dinner" ? -1 : b.id === "dinner" ? 1 : a.id.localeCompare(b.id)));
   open(new URLSearchParams(location.search).get("case"));
 }).catch(oops);
 </script>

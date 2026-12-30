@@ -1,0 +1,128 @@
+{
+ "questions": [
+  {
+   "question": "When someone is skipped because they're away, do they still owe that turn, or wait a full round?",
+   "built": "Skipped person goes to the end of the line, losing that turn.",
+   "rival": "Skipped person keeps their place and is up after the next clean.",
+   "rival_src": "\"\"\"Kitchen cleaning rota of a shared flat.\"\"\"\n\nFLATMATES = [\"Yara\", \"Zeno\", \"Abel\"]\n\nACTIONS = {\n    \"finish\": {},\n    \"skip\": {},\n}\n\n\ndef setup(db):\n    db.execute(\"CREATE TABLE rota (name TEXT PRIMARY KEY, place INTEGER, cleaned INTEGER DEFAULT 0, skipped INTEGER DEFAULT 0)\")\n    db.executemany(\n        \"INSERT INTO rota (name, place) VALUES (?, ?)\",\n        [(name, place) for place, name in enumerate(FLATMATES)],\n    )\n\n\ndef on_duty(db):\n    return db.execute(\"SELECT name FROM rota ORDER BY skipped, place LIMIT 1\").fetchone()[0]\n\n\ndef pass_on(db, name):\n    db.execute(\"UPDATE rota SET place = (SELECT MAX(place) + 1 FROM rota) WHERE name = ?\", (name,))\n\n\ndef finish(db):\n    name = on_duty(db)\n    db.execute(\"UPDATE rota SET cleaned = cleaned + 1 WHERE name = ?\", (name,))\n    pass_on(db, name)\n    db.execute(\"UPDATE rota SET skipped = 0\")\n    return f\"{on_duty(db)} is next\"\n\n\ndef skip(db):\n    db.execute(\"UPDATE rota SET skipped = 1 WHERE name = ?\", (on_duty(db),))\n    db.execute(\"UPDATE rota SET skipped = 0 WHERE NOT EXISTS (SELECT 1 FROM rota WHERE skipped = 0)\")\n    return f\"{on_duty(db)} is next\"\n\n\ndef observe(db):\n    return {\n        \"on duty\": on_duty(db),\n        \"times cleaned\": dict(db.execute(\"SELECT name, cleaned FROM rota ORDER BY name\")),\n    }\n",
+   "sequence": [
+    [
+     "skip",
+     {}
+    ],
+    [
+     "finish",
+     {}
+    ]
+   ],
+   "trace": [
+    {
+     "action": null,
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "on duty": "Yara",
+        "times cleaned": {
+         "Abel": 0,
+         "Yara": 0,
+         "Zeno": 0
+        }
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "on duty": "Yara",
+        "times cleaned": {
+         "Abel": 0,
+         "Yara": 0,
+         "Zeno": 0
+        }
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "skip",
+      {}
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": "Zeno is next",
+       "state": {
+        "on duty": "Zeno",
+        "times cleaned": {
+         "Abel": 0,
+         "Yara": 0,
+         "Zeno": 0
+        }
+       }
+      },
+      {
+       "status": "ok",
+       "value": "Zeno is next",
+       "state": {
+        "on duty": "Zeno",
+        "times cleaned": {
+         "Abel": 0,
+         "Yara": 0,
+         "Zeno": 0
+        }
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "finish",
+      {}
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": "Abel is next",
+       "state": {
+        "on duty": "Abel",
+        "times cleaned": {
+         "Abel": 0,
+         "Yara": 0,
+         "Zeno": 1
+        }
+       }
+      },
+      {
+       "status": "ok",
+       "value": "Yara is next",
+       "state": {
+        "on duty": "Yara",
+        "times cleaned": {
+         "Abel": 0,
+         "Yara": 0,
+         "Zeno": 1
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "bounds": {
+    "states": 3,
+    "depth": 2,
+    "exhaustive": true,
+    "walks": 0
+   },
+   "headline": "After Yara is skipped and Zeno cleans, Abel is on duty in one version, but Yara is in the other.",
+   "matters": 3
+  }
+ ],
+ "defects": [],
+ "discarded": [],
+ "rule_breaks": [],
+ "existing_test_failures": [],
+ "seconds": 24.4
+}

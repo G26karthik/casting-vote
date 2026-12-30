@@ -1,0 +1,183 @@
+{
+ "questions": [
+  {
+   "question": "If someone changes their nights after costs were entered, should those earlier costs be re-split too?",
+   "built": "Every cost, old or new, is re-split using the latest nights.",
+   "rival": "Each cost keeps the split based on nights when it was entered.",
+   "rival_src": "\"\"\"Shared costs of a group trip. Amounts are stored in cents.\"\"\"\n\nimport json\n\nFRIENDS = [\"Vera\", \"Wim\", \"Xenia\"]\n\nACTIONS = {\n    \"add_expense\": {\"payer\": FRIENDS, \"amount\": [30, 45, 90]},\n    \"set_nights\": {\"name\": FRIENDS, \"nights\": [1, 2, 3]},\n}\n\n\ndef setup(db):\n    db.execute(\"CREATE TABLE friends (name TEXT PRIMARY KEY, nights INTEGER DEFAULT 3)\")\n    db.execute(\"CREATE TABLE expenses (id INTEGER PRIMARY KEY, payer TEXT, cents INTEGER, nights TEXT)\")\n    db.executemany(\"INSERT INTO friends (name) VALUES (?)\", [(name,) for name in FRIENDS])\n\n\ndef add_expense(db, payer, amount):\n    db.execute(\n        \"INSERT INTO expenses (payer, cents, nights) VALUES (?, ?, ?)\",\n        (payer, amount * 100, json.dumps(nights_by_friend(db))),\n    )\n\n\ndef set_nights(db, name, nights):\n    if nights < 1:\n        raise ValueError(\"everyone stays at least one night\")\n    db.execute(\"UPDATE friends SET nights = ? WHERE name = ?\", (nights, name))\n\n\ndef nights_by_friend(db):\n    return dict(db.execute(\"SELECT name, nights FROM friends ORDER BY name\"))\n\n\ndef balances(db):\n    balance = {name: 0 for name in nights_by_friend(db)}\n    for payer, cents, snapshot in db.execute(\"SELECT payer, cents, nights FROM expenses\"):\n        nights = json.loads(snapshot)\n        total = sum(nights.values())\n        for name in nights:\n            share = cents * nights[name] // total\n            balance[name] -= share\n            balance[payer] += share\n    return balance\n\n\ndef observe(db):\n    return {\n        \"nights\": nights_by_friend(db),\n        \"expenses\": [\n            f\"{payer} paid {cents / 100:.2f}\"\n            for payer, cents in db.execute(\"SELECT payer, cents FROM expenses ORDER BY id\")\n        ],\n        \"balances\": {name: f\"{cents / 100:+.2f}\" for name, cents in balances(db).items()},\n    }\n",
+   "sequence": [
+    [
+     "add_expense",
+     {
+      "payer": "Vera",
+      "amount": 30
+     }
+    ],
+    [
+     "set_nights",
+     {
+      "name": "Vera",
+      "nights": 1
+     }
+    ]
+   ],
+   "trace": [
+    {
+     "action": null,
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "nights": {
+         "Vera": 3,
+         "Wim": 3,
+         "Xenia": 3
+        },
+        "expenses": [],
+        "balances": {
+         "Vera": "+0.00",
+         "Wim": "+0.00",
+         "Xenia": "+0.00"
+        }
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "nights": {
+         "Vera": 3,
+         "Wim": 3,
+         "Xenia": 3
+        },
+        "expenses": [],
+        "balances": {
+         "Vera": "+0.00",
+         "Wim": "+0.00",
+         "Xenia": "+0.00"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "add_expense",
+      {
+       "payer": "Vera",
+       "amount": 30
+      }
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "nights": {
+         "Vera": 3,
+         "Wim": 3,
+         "Xenia": 3
+        },
+        "expenses": [
+         "Vera paid 30.00"
+        ],
+        "balances": {
+         "Vera": "+20.00",
+         "Wim": "-10.00",
+         "Xenia": "-10.00"
+        }
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "nights": {
+         "Vera": 3,
+         "Wim": 3,
+         "Xenia": 3
+        },
+        "expenses": [
+         "Vera paid 30.00"
+        ],
+        "balances": {
+         "Vera": "+20.00",
+         "Wim": "-10.00",
+         "Xenia": "-10.00"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "set_nights",
+      {
+       "name": "Vera",
+       "nights": 1
+      }
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "nights": {
+         "Vera": 1,
+         "Wim": 3,
+         "Xenia": 3
+        },
+        "expenses": [
+         "Vera paid 30.00"
+        ],
+        "balances": {
+         "Vera": "+25.70",
+         "Wim": "-12.85",
+         "Xenia": "-12.85"
+        }
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "nights": {
+         "Vera": 1,
+         "Wim": 3,
+         "Xenia": 3
+        },
+        "expenses": [
+         "Vera paid 30.00"
+        ],
+        "balances": {
+         "Vera": "+20.00",
+         "Wim": "-10.00",
+         "Xenia": "-10.00"
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "bounds": {
+    "states": 16,
+    "depth": 2,
+    "exhaustive": true,
+    "walks": 0
+   },
+   "headline": "After Vera drops to one night, Wim and Xenia each owe Vera 12.85 with re-splitting, versus 10.00 without.",
+   "matters": 5
+  }
+ ],
+ "defects": [],
+ "discarded": [
+  {
+   "question": "Can someone be down for more than 3 nights, for example if they arrive early or stay on?",
+   "why": "no observable difference in 20003 states"
+  }
+ ],
+ "rule_breaks": [],
+ "existing_test_failures": [],
+ "seconds": 76.6
+}

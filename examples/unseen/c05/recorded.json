@@ -1,0 +1,137 @@
+{
+ "questions": [],
+ "defects": [
+  {
+   "question": "When a player withdraws, should others keep the points they already won against that player?",
+   "built": "Wins against a withdrawn player are removed from the winners' points.",
+   "rival": "Matches already played still count, so winners keep those points.",
+   "rival_src": "\"\"\"Table tennis league.\"\"\"\n\nPLAYERS = [\"Asha\", \"Bruno\", \"Chen\", \"Dita\"]\n\nACTIONS = {\n    \"report\": {\"winner\": PLAYERS, \"loser\": PLAYERS},\n    \"withdraw\": {\"name\": PLAYERS},\n}\n\n\ndef setup(db):\n    db.execute(\"CREATE TABLE players (name TEXT PRIMARY KEY, active INTEGER DEFAULT 1)\")\n    db.execute(\"CREATE TABLE results (id INTEGER PRIMARY KEY, winner TEXT, loser TEXT)\")\n    db.executemany(\"INSERT INTO players (name) VALUES (?)\", [(name,) for name in PLAYERS])\n\n\ndef players(db):\n    return [name for (name,) in db.execute(\"SELECT name FROM players WHERE active ORDER BY name\")]\n\n\ndef report(db, winner, loser):\n    if winner == loser:\n        raise ValueError(\"a player cannot play against themselves\")\n    for name in (winner, loser):\n        if name not in players(db):\n            raise ValueError(f\"{name} is not in the league\")\n    db.execute(\"INSERT INTO results (winner, loser) VALUES (?, ?)\", (winner, loser))\n\n\ndef withdraw(db, name):\n    if name not in players(db):\n        raise ValueError(f\"{name} is not in the league\")\n    db.execute(\"UPDATE players SET active = 0 WHERE name = ?\", (name,))\n\n\ndef standings(db):\n    points = {name: 0 for name in players(db)}\n    for winner, loser in db.execute(\"SELECT winner, loser FROM results\"):\n        if winner in points:\n            points[winner] += 1\n    return sorted(points.items(), key=lambda entry: (-entry[1], entry[0]))\n\n\ndef observe(db):\n    return {\"standings\": [f\"{name}: {points}\" for name, points in standings(db)]}\n",
+   "sequence": [
+    [
+     "report",
+     {
+      "winner": "Asha",
+      "loser": "Bruno"
+     }
+    ],
+    [
+     "withdraw",
+     {
+      "name": "Bruno"
+     }
+    ]
+   ],
+   "trace": [
+    {
+     "action": null,
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "standings": [
+         "Asha: 0",
+         "Bruno: 0",
+         "Chen: 0",
+         "Dita: 0"
+        ]
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "standings": [
+         "Asha: 0",
+         "Bruno: 0",
+         "Chen: 0",
+         "Dita: 0"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "report",
+      {
+       "winner": "Asha",
+       "loser": "Bruno"
+      }
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "standings": [
+         "Asha: 1",
+         "Bruno: 0",
+         "Chen: 0",
+         "Dita: 0"
+        ]
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "standings": [
+         "Asha: 1",
+         "Bruno: 0",
+         "Chen: 0",
+         "Dita: 0"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "action": [
+      "withdraw",
+      {
+       "name": "Bruno"
+      }
+     ],
+     "worlds": [
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "standings": [
+         "Asha: 0",
+         "Chen: 0",
+         "Dita: 0"
+        ]
+       }
+      },
+      {
+       "status": "ok",
+       "value": null,
+       "state": {
+        "standings": [
+         "Asha: 1",
+         "Chen: 0",
+         "Dita: 0"
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "bounds": {
+    "states": 17,
+    "depth": 2,
+    "exhaustive": true,
+    "walks": 0
+   },
+   "headline": "After Bruno withdraws, Asha loses the point for beating Bruno in one version but keeps it in the other.",
+   "matters": 4,
+   "rule": "A win is worth one point."
+  }
+ ],
+ "discarded": [],
+ "rule_breaks": [],
+ "existing_test_failures": [],
+ "seconds": 17.2
+}

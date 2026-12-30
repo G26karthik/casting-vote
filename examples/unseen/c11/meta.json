@@ -1,0 +1,6 @@
+{
+ "title": "Shop stock",
+ "group": "unseen",
+ "hook": "“Add selling. The till sends a product and a quantity, and the stock should go down.”",
+ "sub": "The request, word for word. The change was written by a separate evaluator who never saw Your Call, and this is the first run, unedited."
+}

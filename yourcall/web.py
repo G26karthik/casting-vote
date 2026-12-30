@@ -16,16 +16,18 @@ lock = threading.Lock()
 
 def load_cases(owner=False):
     """Public examples, plus (for the owner only) the decisions found in their own repository."""
-    folders = sorted(EXAMPLES.iterdir())
+    folders = sorted(EXAMPLES.iterdir()) + sorted((EXAMPLES / "unseen").glob("*"))
     if owner and (DATA / "cases").is_dir():
         folders = sorted((DATA / "cases").iterdir(), key=lambda p: -p.stat().st_mtime) + folders
     cases = {}
     for folder in folders:
         if (folder / "recorded.json").exists():
             recorded = json.loads((folder / "recorded.json").read_text(encoding="utf-8"))
-            if (folder / "with_policy.json").exists():  # the same change, judged against a written policy
-                policy = json.loads((folder / "with_policy.json").read_text(encoding="utf-8"))
-                recorded["questions"] = recorded["questions"] + policy["defects"]
+            extra = folder / "with_policy.json"  # the same change, judged against a written policy
+            defects = recorded.get("defects", [])
+            if extra.exists():
+                defects = defects + json.loads(extra.read_text(encoding="utf-8"))["defects"]
+            recorded["questions"] = recorded["questions"] + defects  # both are playable; defects carry "rule"
             meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
             cases[folder.name] = {"folder": folder, "case": read_case(folder), "recorded": recorded, "meta": meta}
     return cases
@@ -164,6 +166,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve(port=8080):
+    for cid, c in load_cases().items():  # warm the action lists so the first visitor does not wait
+        public_case(cid, c)
     print(f"Your Call on http://localhost:{port}")
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
 
