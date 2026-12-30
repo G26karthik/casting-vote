@@ -185,7 +185,8 @@ def decide(body, owner):
         ["elsewhere", {"app": built_src, "rival": question["rival_src"], "sequence": moves}]])
     if trace[-1]["worlds"][0] == trace[-1]["worlds"][1]:
         raise ValueError("both versions agree on these moves, so there is nothing to decide here")
-    decision = f"{question['question']} -> {(question['built'], question['rival'])[chosen]}"
+    decision = (f"{question['question']} -> {(question['built'], question['rival'])[chosen]} "
+                f"(turned down: {(question['rival'], question['built'])[chosen]})")
     code = engine.test_file(engine.make_test(slug(question["question"]), decision, trace, chosen, again, **more),
                             c["recorded"].get("harness", ""))
     sources = (built_src, question["rival_src"])

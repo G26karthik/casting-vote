@@ -83,7 +83,8 @@ def found(errors=0, questions=()):
     return {"questions": [dict(x) for x in questions], "defects": [], "discarded": [], "harness": "", "errors": errors}
 
 
-class Retries(Fresh):
+class Watched(Fresh):
+    """An agent watching a faked GitHub."""
     def setUp(self):
         super().setUp()
         self.commits, self.files, self.posted = [commit(1)], {"app.py": APP, "test_app.py": TESTS}, []
@@ -93,7 +94,7 @@ class Retries(Fresh):
                 self.posted.append(payload["body"])
                 return {"html_url": "u"}
             if "/comments" in path:
-                return []
+                return [{"body": body} for body in self.posted]
             if path.startswith("/commits/"):
                 return next(c for c in self.commits if c["sha"] == path.split("/")[2])
             return self.commits[::-1]
@@ -120,6 +121,7 @@ class Retries(Fresh):
     def entries(self):
         return web.timeline(owner=True)["entries"]
 
+class Retries(Watched):
     def test_an_incomplete_review_is_tried_again_until_it_completes(self):
         calls, done = self.poll(3, found(errors=1), found(), AssertionError("a finished commit is not looked at again"))
         self.assertEqual(calls, 2)
@@ -180,6 +182,80 @@ class Retries(Fresh):
         with mock.patch.object(discover, "ask_json", return_value={"error": "overloaded"}):
             with self.assertRaises(RuntimeError):
                 discover.discover(DINNER)
+
+
+class Elsewhere(unittest.TestCase):
+    def test_a_choice_is_checked_beyond_the_example_that_revealed_it(self):
+        built, rival = engine.load(APP), engine.load(STRICT)
+        sequence = QUESTIONS[0]["sequence"]
+        others, busy = engine.elsewhere(built, rival, sequence)
+        self.assertTrue(others and busy)
+        traces = [[engine.replay((built, rival), s) for s in group] for group in (others, busy)]
+        test = engine.test_file(engine.make_test("t", "x", engine.replay((built, rival), sequence), 1, [], *traces))
+        self.assertEqual(judge(STRICT, test), "ok")
+        self.assertEqual(judge(APP, test), "reversed")
+        # holds the seat for the party in the witnessed case, and for nobody else
+        narrow = STRICT.replace("if size > free:", "if size > free and name == 'Ana':")
+        self.assertNotEqual(narrow, STRICT)
+        self.assertNotEqual(judge(narrow, test), "ok", "a regression outside the example is noticed")
+
+
+class SecondLook(unittest.TestCase):
+    def look(self, reply, before=STRICT, after=APP):
+        with mock.patch.object(discover, "ask_json", return_value=reply):
+            return discover.recheck(before, after, {"a": "hold the seat"})["a"]
+
+    def test_an_alarm_is_shown_only_when_the_sandbox_reproduces_it(self):
+        real = {"1": {"verdict": "reversed", "moves": QUESTIONS[0]["sequence"], "now": "Ben is seated."}}
+        self.assertEqual(self.look(real)["moves"], QUESTIONS[0]["sequence"])
+        self.assertIsNone(self.look(real, after=STRICT)["moves"], "identical versions show nothing")
+
+    def test_the_models_moves_cannot_reach_anything_but_the_declared_actions(self):
+        for moves in ([["setup", {}]], [["cancel", {"seats": 1, "x": 2}]], [["cancel", {"seats": [1]}]],
+                      [["cancel", {"seats": "9" * 200}]], [["cancel", {"seats": 1}]] * 13, "cancel", [[["a"], {}]]):
+            self.assertIsNone(discover.runnable(engine.load(APP).ACTIONS, moves), repr(moves)[:40])
+
+    def test_a_decision_the_reply_skips_is_not_read_as_kept(self):
+        with self.assertRaises(RuntimeError):
+            self.look({})
+
+
+class SecondLookInTheAgent(Watched):
+    def setUp(self):
+        super().setUp()
+        self.files["castingvote.json"] = ""
+        self.commits = [dict(commit(1), parents=[{"sha": "p" * 10}])]
+        self.files["app.py"] = APP
+        patcher = mock.patch.object(connectors, "file_at", lambda path, ref: STRICT if ref == "p" * 10 and path == "app.py"
+                                    else self.files.get(path, ""))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        (web.DATA / "decisions").mkdir(parents=True)
+        (web.DATA / "decisions" / "test_a.py").write_text(saved(1), encoding="utf-8")
+
+    def run_with(self, looked, times=1):
+        with mock.patch.object(agent, "recheck", side_effect=looked):
+            return self.poll(times, *[found()] * times)
+
+    def test_a_reproduced_reversal_is_posted_with_its_moves(self):
+        self.run_with([{"test_a.py": {"verdict": "reversed", "moves": QUESTIONS[0]["sequence"], "now": "Ben is seated."}}])
+        self.assertIn("brings back", self.posted[0])
+        self.assertIn("join(name='Ana', size=2)", self.posted[0])
+
+    def test_a_moved_example_that_the_second_look_clears_is_not_posted(self):
+        (web.DATA / "decisions" / "test_a.py").write_text(saved(1).replace("assert outcome(MOVES) ==", "assert None ==", 1),
+                                                          encoding="utf-8")
+        self.files["app.py"] = STRICT + "\n# edited\n"
+        self.run_with([{"test_a.py": {"verdict": "kept", "moves": None, "now": ""}}])
+        self.assertEqual(self.posted, [])
+        self.assertIn("still holds", " ".join(self.entries()[0]["said"]))
+
+    def test_a_failed_second_look_is_retried_and_the_saved_test_still_speaks(self):
+        kept = {"test_a.py": {"verdict": "kept", "moves": None, "now": ""}}
+        calls, done = self.run_with([RuntimeError("model down"), kept], times=2)
+        self.assertEqual(calls, 2)
+        self.assertEqual(len(self.posted), 1, "flagged at once, not repeated on the retry")
+        self.assertEqual(self.queue(), {})
 
 
 if __name__ == "__main__":

@@ -95,6 +95,67 @@ def quoted(quote, case):
     return bool(quote) and squash(quote) in squash(case["REQUEST.md"] + "\n" + case["RULES.md"])
 
 
+RECHECK = """The owner of a small service made decisions about its behaviour. A later commit has arrived. For each
+numbered decision say what the commit does to it:
+- "kept": the chosen behaviour still happens in every situation.
+- "reversed": in some reachable situation the commit does exactly what the owner turned down.
+- "other": in some situation the point is handled in a way that is neither.
+Check other parameter values, items already present, other move orders and boundary cases, not only the obvious one.
+A change to behaviour the decision is not about leaves it "kept".
+
+For every decision that is not "kept" also give:
+- "moves": a shortest list of [action, {parameter: value}] from a fresh start, using the actions in ACTIONS, after
+  which the code before the commit and the code after it visibly differ for this reason. It will be run.
+- "now": one plain sentence, under 25 words, on what the commit does in that situation.
+
+Reply with JSON only: {"1": {"verdict": "kept|reversed|other", "moves": [["act", {"p": 1}]], "now": "..."}}
+"""
+
+
+def runnable(actions, moves):
+    """The model's moves, if they are safe to run: declared actions, their parameters, plain small values."""
+    if not isinstance(moves, list) or not 0 < len(moves) <= 12:
+        return None
+    for move in moves:
+        if not (isinstance(move, list) and len(move) == 2 and isinstance(move[0], str) and move[0] in actions
+                and isinstance(move[1], dict) and set(move[1]) == set(actions[move[0]])
+                and all(isinstance(v, (str, int)) and len(str(v)) <= 80 for v in move[1].values())):
+            return None
+    return moves
+
+
+def shows(before, after, moves):
+    """True if running the moves on both versions, each in its own universe, gives anything different."""
+    try:
+        one, two = (sandbox.call("world", {"src": src, "moves": moves}, side)
+                    for src, side in ((before, "a"), (after, "b")))
+    except ValueError:
+        return False
+    return one != two
+
+
+def recheck(before, after, decisions, message="", harness=""):
+    """A second look at a commit against calls the owner made. Claude judges; an alarm is "proven" only if the sandbox
+    reproduces a difference with the moves it gave. decisions maps a key to the call in words."""
+    actions = sandbox.call("actions", {"src": before + harness})
+    numbered = dict(enumerate(decisions, 1))
+    said = "".join(f"\n{n}. {decisions[key]}" for n, key in numbered.items())
+    prompt = (RECHECK + "\n===== decisions =====" + said + documents(
+        {"code before the commit": before + harness, "commit message": message, "code after the commit": after},
+        ("code before the commit", "commit message", "code after the commit")))
+    reply = ask_json(prompt)
+    out = {}
+    for n, key in numbered.items():
+        answer = reply.get(str(n))
+        if not isinstance(answer, dict) or answer.get("verdict") not in ("kept", "reversed", "other"):
+            raise RuntimeError("the model's reply skipped a decision")  # never read a gap as "kept"
+        moves = None if answer["verdict"] == "kept" else runnable(actions, answer.get("moves"))
+        if moves and not shows(before + harness, after + harness, moves):
+            moves = None
+        out[key] = {"verdict": answer["verdict"], "moves": moves, "now": str(answer.get("now", ""))[:200]}
+    return out
+
+
 def discover(folder, log=lambda message: None, remembered=()):
     started, case = time.time(), read_case(folder)
     failures = sandbox.call("tests", {"src": case["app.py"], "test": case["test_app.py"]})

@@ -392,6 +392,12 @@ def decided(test):
     return test.split("# You decided: ", 1)[-1].split("\n", 1)[0]
 
 
+def carried(test):
+    """The harness a saved test carries for a module that cannot drive itself, or ""."""
+    line = next((line for line in test.splitlines() if line.startswith("HARNESS = ")), "")
+    return ast.literal_eval(line[len("HARNESS = "):]) if line else ""
+
+
 def verdict(failures):
     """What the failures of a saved decision mean: "ok", "reversed", "changed" (worth a look) or "error"."""
     found = [f.split(": ", 2) for f in failures]
