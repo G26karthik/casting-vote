@@ -1,5 +1,5 @@
 """The deterministic half: the model only proposes a rival; this file proves (or fails to prove) a difference."""
-import ast, itertools, json, random, sqlite3, sys, types, unittest
+import ast, itertools, json, random, re, sqlite3, sys, types, unittest
 
 ALLOWED_IMPORTS = {"sqlite3", "json", "math", "re", "datetime", "collections", "itertools", "functools",
                    "heapq", "bisect", "dataclasses", "enum", "typing", "string", "operator"}
@@ -286,6 +286,18 @@ def scope(trace):
     a, b = trace[-1]["worlds"]
     keys = [k for k in a["state"] if a["state"][k] != b["state"].get(k)]
     return keys + [ANSWER] * ([a["status"], a["value"]] != [b["status"], b["value"]])
+
+
+def weight(failures):
+    """How far a result is from a saved call, on the example its owner actually judged: 0 it holds, 1 something else,
+    2 exactly what was turned down, None the test did not run. Reordered checks are left out: nobody was asked them."""
+    seen = [f for f in failures if not re.match(r"test_review_\w*_order\d+:", f)]
+    return {"ok": 0, "changed": 1, "reversed": 2}.get(verdict(seen))
+
+
+def decided(test):
+    """The call a saved test keeps, in words."""
+    return test.split("# You decided: ", 1)[-1].split("\n", 1)[0]
 
 
 def verdict(failures):

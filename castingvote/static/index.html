@@ -248,6 +248,7 @@ async function choose(choice) {
       '<div class="result ' + x.verdict + (before && before.later[i]?.verdict !== x.verdict ? " flip" : "") + '"><small>“' + esc(x.commit) + "” · " + esc(x.by) + "</small><b>" + RESULT[x.verdict] + "</b><small>Same moves: " + esc(facts(x.got)) +
       "</small><details><summary>The change</summary><pre>" + esc(x.diff) + "</pre></details></div>").join("") : "") +
     "<p><b>Your test keeps</b> " + esc(facts(d.kept)) + ". Nothing else.</p>" +
+    (d.replaced.length ? "<p><b>Replaces your earlier call:</b> " + d.replaced.map(esc).join("; ") + "</p>" : "") +
     "<p><i>" + esc(status) + "</i></p><p>New test on what your agent built: " + mark(d.results.built) + ". On the other version: " + mark(d.results.rival) +
     ". Your old tests on your choice: " + mark(d.original_failures) + ".</p>" +
     '<div class="row">' + (d.later.length ? "" : flip) + '<button id="copy">Copy the test</button></div>' +

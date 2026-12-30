@@ -6,7 +6,9 @@ import json, os, sys, textwrap
 
 from . import connectors, engine, sandbox
 from .discover import discover
-from .web import DATA, note, run_both
+from .web import DATA, note, run_both, write
+
+TRIES, OUTAGE_TRIES = 3, 12  # half an hour apart: model-made failures are dear to repeat, a machine outage is not
 
 
 def remembered():
@@ -40,31 +42,46 @@ def confirmed(app_src, item):
     return worlds == item["trace"][-1]["worlds"]
 
 
-def review(commit, config):
+def review(commit, config, last_try=False):
     sha = commit["sha"]
     short, parent = sha[:7], commit["parents"][0]["sha"] if commit["parents"] else None
     message = commit["commit"]["message"]
-    rules = connectors.file_at(config["rules"], sha)
-    used = ["commit read from GitHub"]
-    if policy := connectors.box_policy():
-        used.append("house rules read from Box")
-        rules += "\n\nFrom the owner's policy document in Box:\n" + policy
-    case = {"REQUEST.md": message, "RULES.md": rules, "app.py": connectors.file_at(config["service"], sha),
-            "before.py": connectors.file_at(config["service"], parent) if parent else "",
-            "test_app.py": connectors.file_at(config["tests"], sha)}
+    app = connectors.file_at(config["service"], sha)
     link = os.environ.get("CV_PUBLIC_URL", "")
     title = textwrap.shorten((message.strip().splitlines() or [short])[0], 80, placeholder="…")
-
+    used = ["commit read from GitHub"]
     promises, said, urls = remembered(), [], []
+
+    try:  # what can never run is said once, plainly: asking again cannot change it
+        if not app:
+            raise ValueError(f"{config['service']} is not in this commit")
+        engine.check_source(app)
+    except (ValueError, SyntaxError, RecursionError) as e:
+        why = f"Casting Vote cannot run this change ({str(e)[:200]})"
+        if promises:  # the owner is relying on these: silence on the commit would read as "they hold"
+            urls.append(comment(sha, f"**Not checked:** {why}, so the calls you made were not tested against it.", said))
+        else:
+            said.append(why + ".")
+        note("incomplete", title, said, short, used, urls[0] if urls else "")
+        return {"sha": sha, "kind": "unsupported", "questions": 0, "broken": 0, "retry": False}
+
+    # saved calls first: they need no model and no Box, so an outage there never delays them
     calls = {kind: [] for kind in CALLS}
     for test in promises.values():
-        outcome = engine.verdict(sandbox.call("tests", {"src": case["app.py"], "test": test}))
+        outcome = engine.verdict(sandbox.call("tests", {"src": app, "test": test}))
         if outcome in calls:
-            calls[outcome].append(test.split("# You decided: ", 1)[-1].split("\n", 1)[0])
+            calls[outcome].append(engine.decided(test))
     for kind, lines in calls.items():
         if lines:
             urls.append(comment(sha, CALLS[kind] + "\n\n" + "\n".join("- " + line for line in lines), said))
 
+    rules = connectors.file_at(config["rules"], sha)
+    if policy := connectors.box_policy():
+        used.append("house rules read from Box")
+        rules += "\n\nFrom the owner's policy document in Box:\n" + policy
+    case = {"REQUEST.md": message, "RULES.md": rules, "app.py": app,
+            "before.py": connectors.file_at(config["service"], parent) if parent else "",
+            "test_app.py": connectors.file_at(config["tests"], sha)}
     folder = DATA / "cases" / short
     folder.mkdir(parents=True, exist_ok=True)
     for name, text in case.items():
@@ -92,16 +109,20 @@ def review(commit, config):
     if result["questions"]:
         q = result["questions"][0]
         urls.append(comment(sha, f"**Your casting vote:** {q['question']}\n\n{q['headline']}\n\n{link}?case={short}".rstrip(), said))
-    incomplete = bool(result.get("blocked") or (errors and not sure))
+    unfinished = bool(errors and not sure)  # nothing to show, and something went unexamined: ask again
+    incomplete = bool(result.get("blocked") or unfinished)
     kind = ("regression" if calls["reversed"] else "rule" if result["defects"] else "asked" if result["questions"]
             else "changed" if calls["changed"] else "incomplete" if incomplete or calls["error"] else "quiet")
-    if errors and not said:
-        said.append(f"{errors} other reading(s) could not be run, so silence here proves nothing.")
+    if errors:
+        again = " It will be tried again." if unfinished and not last_try else ""
+        said.append(f"{errors} other reading(s) could not be run"
+                    + (", so silence here proves nothing." if unfinished else ", so there may be more.") + again)
     if kind == "quiet":
         print(f"{short}: nothing to ask", flush=True)
     urls = [u for u in urls if u]
     note(kind, title, said, short, used + ["answered on the commit"] * bool(urls), urls[0] if urls else "")
-    return {"sha": sha, "kind": kind, "questions": len(result["questions"]), "broken": len(calls["reversed"])}
+    return {"sha": sha, "kind": kind, "questions": len(result["questions"]), "broken": len(calls["reversed"]),
+            "retry": unfinished}
 
 
 def new_commits(branch, path, last):
@@ -133,23 +154,26 @@ def check_once():
     done = []
     for commit in again + fresh[::-1]:  # retries first, then oldest first
         sha = commit["sha"]
+        tries, limit = retry.get(sha, {}).get("tries", 0) + 1, TRIES
         try:
-            done.append(review(commit, config))
-            retry.pop(sha, None)
-        except (ValueError, RuntimeError, KeyError, IndexError, TypeError, AttributeError, SyntaxError, OSError) as e:
-            print(f"{sha[:7]}: could not check: {e}", file=sys.stderr, flush=True)
-            done.append({"sha": sha, "error": str(e)})
-            tries = retry.get(sha, {}).get("tries", 0) + 1
-            if tries < 3:
-                keep = {"sha": sha, "parents": commit.get("parents", [])[:1], "commit": commit.get("commit", {"message": ""})}
-                retry[sha] = {"tries": tries, "commit": keep}
-            else:
-                retry.pop(sha, None)
+            result = review(commit, config, last_try=tries >= TRIES)
+            unfinished = result.get("retry", False)
+        except Exception as e:  # one commit, whatever it does, never holds up the ones after it
+            print(f"{sha[:7]}: could not check: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+            result, unfinished = {"sha": sha, "error": str(e)}, True
+            limit = OUTAGE_TRIES if isinstance(e, sandbox.Unavailable) else TRIES
+            if tries >= limit:
                 note("incomplete", commit.get("commit", {}).get("message", "").split("\n", 1)[0][:80],
                      [f"Could not check this commit after {tries} tries."], sha[:7])
+        done.append(result)
+        if unfinished and tries < limit:
+            keep = {"sha": sha, "parents": commit.get("parents", [])[:1], "commit": commit.get("commit", {"message": ""})}
+            retry[sha] = {"tries": tries, "commit": keep}
+        else:
+            retry.pop(sha, None)
         if commit in fresh:
             last = sha
-        state.write_text(json.dumps({"last": last, "retry": retry}))  # per commit, so a crash resumes here
+        write(state, json.dumps({"last": last, "retry": retry}))  # per commit, so a crash resumes here
     return done
 
 

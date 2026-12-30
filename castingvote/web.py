@@ -1,5 +1,5 @@
 """The page. Stateless on purpose: a visitor's world is just their list of moves, replayed from a fresh start."""
-import difflib, functools, json, os, re, secrets, threading, time
+import difflib, functools, hashlib, json, os, re, secrets, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -13,6 +13,13 @@ DATA = Path(os.environ.get("CV_DATA", ROOT / "data"))
 MAX_MOVES, MAX_BODY = 40, 20_000
 lock = threading.Lock()
 busy = threading.BoundedSemaphore(6)  # each request runs code; a burst must queue, not fork-bomb a small Sprite
+
+
+def write(path, text):
+    """All or nothing: a half-written decision or state file would break every later run."""
+    part = path.with_name(path.name + ".part")
+    part.write_text(text, encoding="utf-8")
+    part.replace(path)
 
 
 def shared(owner):
@@ -33,7 +40,11 @@ def timeline(owner):
     path = DATA / "log.jsonl"
     if not (shared(owner) and path.exists()):
         return {"repo": "", "entries": []}
-    entries = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    latest = {}  # a commit that was retried keeps its place and shows only its last result
+    for n, line in enumerate(path.read_text(encoding="utf-8").splitlines()):
+        entry = json.loads(line)
+        latest[entry["sha"] if entry["kind"] != "vote" and entry["sha"] else n] = entry
+    entries = list(latest.values())
     return {"repo": os.environ.get("CV_GITHUB_REPO", ""), "entries": entries[-12:]}
 
 
@@ -200,32 +211,43 @@ def decide(body, owner):
         problem = "the new test does not tell the two versions apart"
     elif run_both(built_src, question["rival_src"], moves) != trace:
         problem = "running the same moves again gave a different result"
-    saved, filed = owner and live and not problem, False
+    saved, filed, replaced = owner and live and not problem, False, []
     if saved:
-        path = remember(f"test_{body['case']}_{slug(question['question'])}.py", code, sources[chosen])
+        # one file per question and example: two questions that start alike, or two examples, never share one
+        example = hashlib.sha256(json.dumps([question["question"], moves]).encode()).hexdigest()[:8]
+        path, replaced = remember(f"test_{body['case']}_{slug(question['question'])}_{example}.py", code,
+                                  sources[chosen], sources[1 - chosen])
         try:
             filed = connectors.box_save(f"casting-vote-{path.stem}-{int(time.time())}.py.txt", code)
         except RuntimeError as e:  # the decision is already saved; Box is the copy
             print("box upload failed:", e)
-        note("vote", question["question"], [(question["built"], question["rival"])[chosen]], body["case"],
+        note("vote", question["question"], [(question["built"], question["rival"])[chosen],
+                                            *("Replaces your earlier call: " + r for r in replaced)], body["case"],
              ["test written"] + ["filed in Box"] * bool(filed))
     kept = shown(trace[-1]["worlds"][chosen])
     return {"test": code, "results": results, "original_failures": original, "later": later, "saved": saved,
-            "filed_in_box": filed, "live": live, "problem": problem, "kept": kept}
+            "filed_in_box": filed, "live": live, "problem": problem, "kept": kept, "replaced": replaced}
 
 
-def remember(name, code, chosen_src):
-    """Keep the decision. An older one that the new choice reverses is set aside: the latest vote wins."""
+def remember(name, code, chosen_src, other_src):
+    """Keep the decision beside the ones already made. An older one is set aside only if this vote answered the same
+    point the other way: the version turned down now stays closer to it than the one chosen. A version that simply has
+    not adopted the older call scores the same on both sides, so that call stays. Returns (file, calls replaced)."""
     with lock:
         folder = DATA / "decisions"
         folder.mkdir(parents=True, exist_ok=True)
-        for old in folder.glob("test_*.py"):
-            failures = sandbox.call("tests", {"src": chosen_src, "test": old.read_text(encoding="utf-8")})
-            if old.name != name and engine.verdict(failures) == "reversed":
-                old.replace(old.with_suffix(".superseded"))
-        path = folder / name
-        path.write_text(code, encoding="utf-8")
-        return path
+        replaced = []
+        for old in sorted(folder.glob("test_*.py")):
+            test = old.read_text(encoding="utf-8")
+            if test == code:
+                continue
+            chosen, other = map(engine.weight, sandbox.call_many(
+                [["tests", {"src": src, "test": test}] for src in (chosen_src, other_src)]))
+            if old.name == name or (None not in (chosen, other) and chosen > other):
+                replaced.append(engine.decided(test))
+                old.replace(old.with_name(f"{old.stem}.{time.time_ns()}.superseded"))  # kept, never overwritten
+        write(folder / name, code)
+        return folder / name, replaced
 
 
 class Handler(BaseHTTPRequestHandler):

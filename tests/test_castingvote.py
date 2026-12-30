@@ -150,7 +150,7 @@ class Timeline(unittest.TestCase):
         defect = {"rule": "No jumping.", "headline": "Ben goes first."}
         found = {"questions": [], "defects": [defect], "harness": ""}
         commit = {"sha": "abc1234def", "parents": [], "commit": {"message": "Fill more seats"}}
-        with mock.patch.object(connectors, "file_at", return_value=""), \
+        with mock.patch.object(connectors, "file_at", return_value="x = 1\n"), \
                 mock.patch.object(connectors, "box_policy", return_value=""), \
                 mock.patch.object(agent, "discover", return_value=found), \
                 mock.patch.object(agent, "confirmed", return_value=True), \

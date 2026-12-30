@@ -108,8 +108,10 @@ def discover(folder, log=lambda message: None, remembered=()):
     log("reading the change")
     proposal = ask_json(PROPOSE + documents(case, FILES)
                         + (f"\n===== harness (appended to app.py at run time; do not edit) =====\n{adapter}" if adapter else ""))
+    if not isinstance(proposal.get("decisions"), list):
+        raise RuntimeError("the model's reply had no list of decisions")  # not the same as an empty one
     proven, discarded, errors = [], [], 0
-    for decision in proposal.get("decisions", [])[:3]:
+    for decision in proposal["decisions"][:3]:
         log(f"running both versions: {decision.get('question', '?')}")
         found, reason = prove(case, decision, adapter, remembered)
         if found and any(found["sequence"] == p["sequence"] and found["trace"] == p["trace"] for p in proven):
@@ -117,7 +119,7 @@ def discover(folder, log=lambda message: None, remembered=()):
         if found:
             proven.append(found)
         else:
-            errors += reason.startswith("rival did not run")
+            errors += reason.startswith(("rival did not run", "rival changed"))  # never examined
             discarded.append({"question": decision.get("question", ""), "why": reason})
     questions, defects = [], []
     if proven:
