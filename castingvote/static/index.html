@@ -52,7 +52,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600}
 select{border:1.5px solid var(--ink);border-radius:8px;background:var(--card);padding:5px 8px}
 .move{border:1.5px solid var(--line);border-radius:12px;padding:8px 10px}
 footer{font-size:13px;color:var(--soft);margin-top:30px}
-@media(max-width:700px){h1{font-size:26px;margin-top:10px}p.sub{font-size:15px;margin-bottom:8px}h2{font-size:19px}button.big{font-size:17px;padding:11px 18px}.banner{font-size:17px;padding:10px 12px;min-height:0}.story{font-size:14px;margin-bottom:8px}.worlds{gap:9px}.world{padding:10px 8px 12px}.world h3{font-size:15px}.world .does{font-size:12px;min-height:5.4em}.tag{padding:4px 7px;gap:5px}.tag svg{width:12px;height:16px}.chair{width:22px;height:28px}.zone>span{letter-spacing:.08em}}
+@media(max-width:700px){h1{font-size:26px;margin-top:10px}p.sub{font-size:15px;margin-bottom:8px}h2{font-size:19px}button.big{font-size:17px;padding:11px 18px}.banner{font-size:17px;padding:10px 12px;min-height:0}.story{font-size:14px;margin-bottom:8px}#box{gap:6px}#box .story{width:100%;font-size:13px}#box button{font-size:13px;padding:3px 11px}.worlds{gap:9px}.world{padding:10px 8px 12px}.world h3{font-size:15px}.world .does{font-size:12px;min-height:5.4em}.tag{padding:4px 7px;gap:5px}.tag svg{width:12px;height:16px}.chair{width:22px;height:28px}.zone>span{letter-spacing:.08em}}
 @media(prefers-reduced-motion:reduce){button:hover,button:active{transform:none}}
 </style>
 </head>
@@ -211,7 +211,7 @@ function boxSwitch() {
   $("box").hidden = silent < 0 || (qi !== told && qi !== silent);
   if ($("box").hidden) return;
   $("box").innerHTML = '<span class="story" style="margin:0">Two recorded runs. My Box rules file:</span>' +
-    [[silent, "without the line"], [told, "with “" + c.questions[told].rule.split(":")[0] + "”"]]
+    [[silent, "without"], [told, "with “" + c.questions[told].rule.split(":")[0] + "”"]]
       .map(([n, text]) => '<button aria-pressed="' + (n === qi) + '" data-n="' + n + '">' + esc(text) + "</button>").join("");
   $("box").querySelectorAll("button").forEach(b => b.onclick = () => { pick(+b.dataset.n); $("box").scrollIntoView({block: "start"}); });
 }
