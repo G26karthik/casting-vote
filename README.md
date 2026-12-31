@@ -45,6 +45,10 @@ Together they answer a later commit in one of three ways:
 A failed or unfinished check is reported as that, never as quiet, and is retried up to three times.
 The page shows the history under "What it did on its own".
 
+**Unattended, with timestamps.** On 31 December I pushed two commits to the demo repository at 15:31 UTC and started nothing.
+The 16:00 schedule stayed quiet on the one that restored my call and flagged the one that broke it; its comment on
+commit `e41e073` is stamped 16:00:19 UTC. The earlier entries in the history I had started by hand.
+
 ## Why Box
 
 My rules and my decisions have to outlive any one commit, and I have to be able to read them without this tool.
