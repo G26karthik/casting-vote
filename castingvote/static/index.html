@@ -44,6 +44,8 @@ button.big{font:700 20px var(--serif);padding:15px 30px;background:var(--ink);co
 .banner.idle{border-style:dashed;color:var(--soft);font-weight:400}
 .panel{background:var(--card);border:2px solid var(--ink);border-radius:16px;padding:18px;margin:22px 0}
 .chips button{padding:5px 15px;box-shadow:none}
+.ask{margin:0 0 6px}.ask b{font:700 18px var(--serif)}
+#verdict:not(:empty){background:var(--card);border:2px solid var(--ink);border-radius:16px;padding:2px 18px 16px;margin:18px 0}
 .result{border:2px solid var(--ink);border-radius:12px;padding:10px 14px;margin:8px 0;background:var(--card)}.result.reversed{background:#d92d20;color:#fff}.result.ok{background:#e3f2e6;color:#10471f}.result.changed,.result.error{background:#fff0c2}.result b{display:block;font:700 18px var(--serif)}.result small{display:block;font-size:13px;opacity:.9}.result details{font-size:14px;margin:4px 0 0}.result pre{color:#f3ede0}.flip{animation:flip .7s ease}@keyframes flip{0%{transform:scale(.96);box-shadow:0 0 0 6px #2f6fed}100%{transform:none;box-shadow:0 0 0 0 transparent}}@media(prefers-reduced-motion:reduce){.flip{animation:none}}.pass{color:var(--good);font-weight:700}.fail{color:var(--hot);font-weight:700}
 .commit{display:grid;grid-template-columns:1fr auto;gap:6px 14px;border-top:1px dashed var(--line);padding:11px 0}
 .commit code{font:600 14px var(--mono)}.used{font:11px var(--mono);color:var(--soft);margin:4px 0}#pulse a,.story a{color:inherit}@media(max-width:700px){#mode{display:none}}
@@ -62,19 +64,17 @@ footer{font-size:13px;color:var(--soft);margin-top:30px}
   <p id="pulse" class="story" style="margin:10px 0 0" hidden></p>
   <h1 id="hook">Waking up…</h1>
   <p class="sub" id="sub"></p>
-  <div class="row chips" id="box" style="margin-top:14px" hidden></div>
   <h2 id="question" style="margin-top:8px"></h2>
   <p class="story" id="story"></p>
   <div class="row" id="controls"></div>
   <div class="banner idle" id="banner" role="status" aria-live="polite">Both versions passed the same tests.</div>
+  <div id="call" hidden>
+    <p class="ask"><b>Your casting vote.</b> <span>Which did you mean? Your answer becomes a test.</span></p>
+    <div class="row chips" id="choices"></div>
+  </div>
   <div class="worlds" id="worlds"></div>
-
-  <section class="panel" id="call" hidden>
-    <h2>Your casting vote</h2>
-    <p>Which did you mean? Your answer becomes a test.</p>
-    <div class="row" id="choices"></div>
-    <div id="verdict" aria-live="polite"></div>
-  </section>
+  <div id="verdict" aria-live="polite"></div>
+  <div class="row chips" id="box" style="margin-top:14px" hidden></div>
   <nav class="row chips" id="calls" aria-label="Other decisions in this change"></nav>
   <p class="row chips" id="next" hidden></p>
 
@@ -95,6 +95,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":
 let cases, c, q, qi = 0, moves = [], seen = 1;
 
 if (location.hash.startsWith("#owner=")) { localStorage.owner = location.hash.slice(7); history.replaceState(null, "", location.pathname + location.search); }
+const owner = () => !!localStorage.owner;  // anyone else is reading my history, not theirs
 const auth = () => localStorage.owner ? {"x-owner-token": localStorage.owner} : {};
 
 async function api(path, body, wait = () => say("idle", "Waking the two computers…")) {
@@ -157,11 +158,16 @@ function draw(pair, ran) {
 /* show: how many of the moves have happened */
 async function show(show) {
   const ticket = ++seen;
+  clearTimeout(pick.timer);  // the visitor ran a move themselves (or this is the timer): no second, automatic run
   if (show === moves.length - 1 && !$("worlds").innerHTML) draw(q.opening, null);  // never a blank first screen
   let reply;
   try {
     reply = await api("/api/run", {case:c.id, q:qi, moves:moves.slice(0, show)},
-      () => ticket === seen && say("idle", "Waking the two computers…"));
+      () => {
+        if (ticket !== seen) return;
+        if (show !== moves.length || !sameMoves()) return say("idle", "Waking the two computers…");
+        draw(q.recorded, null); say("split", q.headline);  // the cards say "recorded earlier, not run now"
+      });
   } catch (e) {
     if (ticket !== seen) return;  // the visitor has moved on
     if (!sameMoves() || show !== moves.length) throw e;
@@ -183,9 +189,6 @@ async function show(show) {
   $("story").textContent = moves.slice(0, fired ? moves.length : show).map(label).join(" · ") || "A fresh start.";
 }
 const sameMoves = () => JSON.stringify(moves) === JSON.stringify(q.sequence);
-
-addEventListener("pointerdown", () => clearTimeout(pick.timer), true);
-addEventListener("keydown", () => clearTimeout(pick.timer), true);
 
 function controls() {
   const trigger = moves[moves.length - 1];
@@ -213,17 +216,17 @@ function boxSwitch() {
   $("box").innerHTML = '<span class="story" style="margin:0">Two recorded runs. My Box rules file:</span>' +
     [[silent, "without"], [told, "with “" + c.questions[told].rule.split(":")[0] + "”"]]
       .map(([n, text]) => '<button aria-pressed="' + (n === qi) + '" data-n="' + n + '">' + esc(text) + "</button>").join("");
-  $("box").querySelectorAll("button").forEach(b => b.onclick = () => { pick(+b.dataset.n); $("box").scrollIntoView({block: "start"}); });
+  $("box").querySelectorAll("button").forEach(b => b.onclick = () => { pick(+b.dataset.n); $("question").scrollIntoView({block: "start"}); });
 }
 
 function pick(i) {
   qi = i; q = c.questions[i]; moves = structuredClone(q.sequence); voted = null;
   const words = asked();
   boxSwitch();
-  $("question").textContent = q.rule ? "You already wrote this down, so there is nothing to ask. Your code breaks it: “" + q.rule + "”" : words.question;
+  $("question").textContent = q.rule ? "This is already written down, so there is nothing to ask. The code breaks it: “" + q.rule + "”" : words.question;
   $("calls").innerHTML = c.questions.length > 1 ? '<span class="story" style="margin:0">In this change:</span>' + c.questions.map((x, n) => '<button aria-pressed="' + (n === i) + '" data-n="' + n + '">' + tab(x, n) + "</button>").join("") : "";
-  $("call").querySelector("h2").textContent = q.rule ? "Already decided" : "Your casting vote";
-  $("call").querySelector("p").textContent = q.rule ? "Turn your written rule into a test, so a later change that breaks it is flagged." : "Which did you mean? Your answer becomes a test.";
+  $("call").querySelector("b").textContent = q.rule ? "Already decided." : "Your casting vote.";
+  $("call").querySelector("span").textContent = q.rule ? "Turn the written rule into a test, so a later change that breaks it is flagged." : "Which did you mean? Your answer becomes a test.";
   $("calls").querySelectorAll("button").forEach(b => b.onclick = () => { pick(+b.dataset.n); $("question").scrollIntoView({block: "start"}); });
   $("verdict").innerHTML = "";
   $("call").hidden = true;  // nothing from the last example stays clickable while this one loads
@@ -240,8 +243,7 @@ function pick(i) {
     (c.harness ? "<details><summary>The harness it wrote to drive this code</summary><pre>" + esc(c.harness) + "</pre></details>" : "") +
     (c.discarded.length ? "<p><b>Considered and not asked:</b></p><ul>" + c.discarded.map(d => "<li>" + esc(d.question) + " <i>(" + esc(d.why) + ")</i></li>").join("") + "</ul>" : "");
   controls(); show(moves.length - 1).catch(oops);
-  clearTimeout(pick.timer);  // show the difference once without being asked; any click cancels it
-  pick.timer = setTimeout(() => show(moves.length).catch(oops), 2500);
+  pick.timer = setTimeout(() => show(moves.length).catch(oops), 2500);  // show the difference once without being asked
 }
 
 const RESULT = {reversed: "Flagged: this brings back what you turned down.", changed: "Worth a look: neither what you chose nor what you turned down.",
@@ -252,13 +254,18 @@ const facts = pairs => pairs.map(([k, v]) => k + ": " + show_value(v)).join(" ·
 async function choose(choice) {
   if (choice === "neither") return $("verdict").innerHTML = "<p>Left alone. Nothing is remembered and nothing changes.</p>";
   const asking = q, shown = JSON.stringify(moves), before = voted;
-  const d = await api("/api/decide", {case:c.id, q:qi, choice, moves}, () => $("verdict").textContent = "Writing the test and running it…");
+  if (choose.busy === asking) return;  // one vote at a time, so the reply shown (and saved) is never an older one
+  choose.busy = asking;
+  const d = await api("/api/decide", {case:c.id, q:qi, choice, moves}, () => $("verdict").textContent = "Writing the test and running it…")
+    .finally(() => { if (choose.busy === asking) choose.busy = null; });
   if (q !== asking || JSON.stringify(moves) !== shown) return;  // the visitor has moved on
   voted = d;
+  requestAnimationFrame(() => $("verdict").scrollIntoView({block: "start", behavior: "smooth"}));
   const mark = f => f.length ? '<span class="fail">✗ fails</span>' : '<span class="pass">✓ passes</span>';
   const status = d.saved ? "Saved as your decision" + (d.filed_in_box ? " and filed in Box." : ".")
     : d.problem ? "Not saved: " + d.problem + "."
-    : d.live ? "Preview only, nothing saved. Open your owner link to save." : "Preview only, nothing saved. This is a sample.";
+    : !d.live ? "Preview only, nothing saved. This is a sample."
+    : owner() ? "Preview only, nothing saved. Open your owner link to save." : "Preview only, nothing saved. This is my change, so only my votes are kept.";
   // samples only: on your own change a second click would overwrite the decision you just saved
   const flip = q.rule || d.live ? "" : '<button id="flip">Try the opposite vote</button>';
   $("verdict").innerHTML = (d.later.length ? "<div class='row' style='margin-top:18px;justify-content:space-between'><h2 style='margin:0'>The same later changes, judged by your vote</h2>" + flip + "</div>" + d.later.map((x, i) =>
@@ -269,7 +276,7 @@ async function choose(choice) {
     "<p><i>" + esc(status) + "</i></p><p>New test on what your agent built: " + mark(d.results.built) + ". On the other version: " + mark(d.results.rival) +
     ". Your old tests on your choice: " + mark(d.original_failures) + ".</p>" +
     '<div class="row">' + (d.later.length ? "" : flip) + '<button id="copy">Copy the test</button></div>' +
-    (choice === "rival" ? "<details><summary><b>" + (q.rule ? "Your shipped code breaks your rule." : "Your shipped code does not do what you meant.") + "</b> The change that would fix it</summary><pre>" + esc(q.diff) + "</pre></details>" : "") +
+    (choice === "rival" ? "<details><summary><b>" + (q.rule ? "The shipped code breaks the rule." : "The shipped code does not do what you meant.") + "</b> The change that would fix it</summary><pre>" + esc(q.diff) + "</pre></details>" : "") +
     "<details><summary>Read the test</summary><pre>" + esc(d.test) + "</pre></details>";
   if ($("flip")) $("flip").onclick = () => choose(choice === "built" ? "rival" : "built").catch(e => $("verdict").textContent = e.message);
   $("copy").onclick = () => navigator.clipboard.writeText(d.test).then(() => $("copy").textContent = "Copied", () => $("copy").textContent = "Open “Read the test” to copy");
@@ -288,7 +295,7 @@ function playground() {
   $("reset").onclick = () => { moves = []; controls(); show(0).catch(oops); };
 }
 
-const headline = {asked: "Asked you", rule: "Caught a broken rule", regression: "Flagged a regression", changed: "Worth a look", incomplete: "Could not finish checking", quiet: "Stayed quiet", vote: "You voted"};
+const headline = {asked: "Asked for a casting vote", rule: "Caught a broken rule", regression: "Flagged a regression", changed: "Worth a look", incomplete: "Could not finish checking", quiet: "Stayed quiet", vote: "Voted"};
 
 async function timeline() {
   const {repo, entries} = await api("/api/log", null, () => {});
@@ -297,11 +304,11 @@ async function timeline() {
   const commits = entries.filter(e => e.kind !== "vote"), flagged = commits.filter(e => e.kind === "regression").length;
   $("pulse").innerHTML = '<a href="#timeline">● Watching a repository on its own: ' + commits.length + (commits.length === 1 ? " commit checked, " : " commits checked, ") + flagged + " flagged ↓</a>" +
     (cases.some(x => x.id === "caught") ? ' · <a href="?case=caught">see the one my test missed →</a>' : "");
-  $("watching").innerHTML = "A schedule wakes it, it reads new commits in " + (repo ? '<a href="https://github.com/' + esc(repo) + '">' + esc(repo) + "</a>" : "the repository") + ", and comments on the commit. Your saved calls run as tests, then Claude takes a second look; an alarm it cannot show with moves on a sealed Sprite is marked suspected. It runs after a push: it warns, it does not block a merge.";
+  $("watching").innerHTML = "A schedule wakes it, it reads new commits in " + (repo ? '<a href="https://github.com/' + esc(repo) + '">' + esc(repo) + "</a>" : "the repository") + ", and comments on the commit. " + (owner() ? "Your" : "My") + " saved calls run as tests, then Claude takes a second look; an alarm it cannot show with moves on a sealed Sprite is marked suspected. It runs after a push: it warns, it does not block a merge." + (owner() ? "" : " What it wrote under each commit, it wrote to me.");
   $("entries").innerHTML = entries.map(e => {
     const live = e.kind !== "vote" && cases.find(x => x.id === e.sha && x.questions.length);
     const said = e.said.map(t => "<div>" + esc(t.replace(/\*\*/g, "").replace(/\n+https?:\S+$/, "")).replace(/\n+/g, "<br>") + "</div>").join("");
-    return '<div class="commit"><div><code>' + (e.kind === "vote" ? "your vote" : esc(e.sha)) + "</code> " + esc(e.title) + '<br><span class="' + (e.kind === "regression" ? "fail" : "story") + '">' + headline[e.kind] + "</span>" +
+    return '<div class="commit"><div><code>' + (e.kind === "vote" ? (owner() ? "your vote" : "my vote") : esc(e.sha)) + "</code> " + esc(e.title) + '<br><span class="' + (e.kind === "regression" ? "fail" : "story") + '">' + headline[e.kind] + "</span>" +
       '</div><span class="story">' + new Date(e.at * 1000).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) + '</span><div style="grid-column:1/-1">' + (said || "Nothing to ask.") + '<div class="used">' + (e.used || []).map(esc).join(" → ") + "</div>" +
       (/^https:\/\/github\.com\//.test(e.url || "") ? '<a href="' + esc(e.url) + '">The comment on GitHub</a> ' : "") + (live ? '<a href="?case=' + esc(e.sha) + '">Run this decision yourself</a> ' : "") +
       cases.filter(x => x.meta.sha === e.sha && e.kind !== "vote").map(x => '<a href="?case=' + esc(x.id) + '"><b>Watch what changed, side by side</b></a>').join("") + "</div></div>";
@@ -317,8 +324,10 @@ function open(id) {
   $("unseenList").innerHTML = cases.filter(x => x.meta.group).map(chip).join("") + '<p class="story" style="width:100%">● asked you something · ○ stayed quiet</p>';
   $("unseen").hidden = !cases.some(x => x.meta.group);
   document.querySelectorAll("[data-e]").forEach(b => b.onclick = () => go(b.dataset.e));
-  $("hook").textContent = c.meta.hook; $("sub").textContent = c.meta.sub;
-  if (id && c.id !== id) $("sub").textContent = "The link you followed is to a private change. Open your owner link once in this browser, then follow it again. Showing an example instead.";
+  const theirs = c.meta.live && !owner();  // a commit the agent asked me about, seen by someone else
+  $("hook").textContent = theirs ? "My agent made a call I never made." : c.meta.hook;
+  $("sub").textContent = theirs ? c.meta.sub + ". A real question it asked me on my demo repository, where I stage the commits. Your vote here is a preview and changes nothing." : c.meta.sub;
+  if (id && c.id !== id) $("sub").textContent = "That link points to a change that is not shown here, so this is an example instead." + (owner() ? "" : " If the change is yours, open your owner link once, then follow it again.");
   $("play").open = false;
   const quiet = !c.questions.length;
   $("play").hidden = quiet;
@@ -328,6 +337,7 @@ function open(id) {
   $("next").querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go));
   $("box").hidden = true;
   if (quiet) {
+    clearTimeout(pick.timer);
     seen++;  // drop any answer still on its way from the previous example
     $("question").textContent = "Nothing to ask you about this one.";
     $("worlds").innerHTML = $("controls").innerHTML = $("calls").innerHTML = $("story").textContent = "";
