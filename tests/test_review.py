@@ -181,6 +181,21 @@ class Automation(Fresh):
             agent.review(commit, {"service": "app.py", "tests": "t.py", "rules": "R.md"})
         self.assertEqual(said.call_args_list, [], "nothing that failed, or skipped, the replay is posted")
 
+    def test_a_sentence_from_the_commit_message_is_not_called_a_written_rule(self):
+        item = lambda rule: {"question": "q", "headline": "h", "rule": rule, "rival_src": "", "sequence": [],
+                             "trace": [{"worlds": [1, 2]}]}
+        found = {"questions": [], "harness": "", "defects": [item("Give a lone seat away"), item("Nobody jumps the queue.")]}
+        commit = {"sha": "abc1234def", "parents": [], "commit": {"message": "Give a lone seat away"}}
+        with mock.patch.object(connectors, "file_at", side_effect=lambda path, ref: "Nobody  jumps the\nqueue." if path == "R.md" else "x = 1\n"), \
+                mock.patch.object(connectors, "box_policy", return_value=""), \
+                mock.patch.object(agent, "discover", return_value=found), \
+                mock.patch.object(agent, "confirmed", return_value=True), \
+                mock.patch.object(agent, "comment", return_value="") as said:
+            agent.review(commit, {"service": "app.py", "tests": "t.py", "rules": "R.md"})
+        headings = [call.args[1].split("\n")[0] for call in said.call_args_list]
+        self.assertEqual(headings, ["**This does not do what its message says:** Give a lone seat away",
+                                    "**This breaks a written rule:** Nobody jumps the queue."])
+
     def test_a_retry_does_not_comment_twice_or_mention_people(self):
         posted = []
 

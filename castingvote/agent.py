@@ -145,9 +145,12 @@ def review(commit, config, last_try=False):
         meta = {"title": title, "hook": "Your agent made a call you did not.", "sub": f"Commit {short}: {title}", "live": True}
         (folder / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
         (folder / "recorded.json").write_text(json.dumps(result), encoding="utf-8")
+    squash = lambda text: " ".join(text.split()).lower()
     for d in result["defects"]:
-        urls.append(comment(sha, f"**This breaks a written rule:** {d['rule']}\n\n{d['headline']}\n\n{link}?case={short}".rstrip(), said,
-                            [f"**This breaks a written rule:** {d['rule']}"]))
+        # the quote was checked against the commit message and the rules; only one of those is a written rule
+        written = squash(d["rule"]) in squash(rules)
+        heading = f"**This {'breaks a written rule' if written else 'does not do what its message says'}:** {d['rule']}"
+        urls.append(comment(sha, f"{heading}\n\n{d['headline']}\n\n{link}?case={short}".rstrip(), said, [heading]))
     if result["questions"] and not calls["reversed"]:  # one interruption at a time: a broken call comes first
         q = result["questions"][0]
         urls.append(comment(sha, f"**Your casting vote:** {q['question']}\n\n{q['headline']}\n\n{link}?case={short}".rstrip(), said,
