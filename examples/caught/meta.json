@@ -1,7 +1,7 @@
 {
- "title": "The commit my saved test missed",
+ "title": "The commit my first test missed",
  "hook": "My test passed. My decision was broken anyway.",
- "sub": "The agent's own catch, on my demo repository where I stage the commits. I had voted to hold seats for the first party in line. Commit 2f005ae kept my test green.",
+ "sub": "The agent's own catch, on my demo repository where I stage the commits. I had voted to hold seats for the first party in line. Commit 2f005ae kept the test saved at that vote green; the second look flagged it. A test made from the same vote today does catch it.",
  "mine": "Before commit 2f005ae",
  "theirs": "After commit 2f005ae",
  "caught": true,

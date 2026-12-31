@@ -1,6 +1,6 @@
 {
  "title": "My own code: stop one bill",
  "hook": "Stop one bill. Should another with the same name go too?",
- "sub": "A replay, not live use: this is my public payment planner as it was before I fixed this in commit d71a31a0. Given the old code and a one-line request, it asked the question in 3 of 5 runs.",
+ "sub": "A replay, not live use: this is one function of my public payment planner, cut down by hand to run in the sandbox, as it was before I fixed this in commit d71a31a0. Given the old code and a one-line request, it asked the question in 3 of 5 runs.",
  "mine": "What I shipped"
 }

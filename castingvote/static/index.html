@@ -235,7 +235,7 @@ function pick(i) {
   $("choices").innerHTML = q.rule ? '<button data-c="rival">Protect my rule</button>'
     : '<button data-c="built">' + esc(words.built) + '</button><button data-c="rival">' + esc(words.rival) + '</button><button data-c="neither">Neither, or does not matter</button>';
   $("choices").querySelectorAll("button").forEach(b => b.onclick = () => choose(b.dataset.c).catch(e => $("verdict").textContent = e.message));
-  $("proof").innerHTML = c.meta.caught ? "<p><b>The only difference between the two commits:</b></p><pre>" + esc(q.diff) + "</pre><p><b>My saved test, which passes on both:</b></p><pre>" + esc(c.saved_test) + "</pre>" : (q.rule || c.meta.ask?.[i] ? "<p><b>The question as the agent asked it:</b> " + esc(q.question) + "<br><b>Built:</b> " + esc(q.built) + " <b>Other reading:</b> " + esc(q.rival) + "</p>" : "") +
+  $("proof").innerHTML = c.meta.caught ? "<p><b>The only difference between the two commits:</b></p><pre>" + esc(q.diff) + "</pre><p><b>The test saved at my vote, which passes on both:</b></p><pre>" + esc(c.saved_test) + "</pre>" : (q.rule || c.meta.ask?.[i] ? "<p><b>The question as the agent asked it:</b> " + esc(q.question) + "<br><b>Built:</b> " + esc(q.built) + " <b>Other reading:</b> " + esc(q.rival) + "</p>" : "") +
     "<p><b>The request:</b> " + esc(c.request) + "</p><p><b>Written rules:</b></p><pre>" + esc(c.rules + (q.policy ? "\nFrom the policy file in Box:\n" + q.rule : "")) +
     "</pre><p><b>The only difference between the two versions:</b></p><pre>" + esc(q.diff) + "</pre><p>" +
     (q.bounds.shortest ? "Shortest difference among these sample moves: " + q.sequence.length + " moves (every shorter sequence was replayed)." : "A difference found in " + q.sequence.length + " moves.") +
@@ -303,8 +303,8 @@ async function timeline() {
   if (!entries.length) return;
   const commits = entries.filter(e => e.kind !== "vote"), flagged = commits.filter(e => e.kind === "regression").length;
   $("pulse").innerHTML = '<a href="#timeline">● Watching a repository on its own: ' + commits.length + (commits.length === 1 ? " commit checked, " : " commits checked, ") + flagged + " flagged ↓</a>" +
-    (cases.some(x => x.id === "caught") ? ' · <a href="?case=caught">see the one my test missed →</a>' : "");
-  $("watching").innerHTML = "A schedule wakes it, it reads new commits in " + (repo ? '<a href="https://github.com/' + esc(repo) + '">' + esc(repo) + "</a>" : "the repository") + ", and comments on the commit. " + (owner() ? "Your" : "My") + " saved calls run as tests, then Claude takes a second look; an alarm it cannot show with moves on a sealed Sprite is marked suspected. It runs after a push: it warns, it does not block a merge." + (owner() ? "" : " What it wrote under each commit, it wrote to me.");
+    (cases.some(x => x.id === "caught") ? ' · <a href="?case=caught">see the one my first test missed →</a>' : "");
+  $("watching").innerHTML = "A schedule wakes it, it reads new commits in " + (repo ? '<a href="https://github.com/' + esc(repo) + '">' + esc(repo) + "</a>" : "the repository") + ", and comments on the commit. " + (owner() ? "Your" : "My") + " saved calls run as tests, then Claude takes a second look; an alarm it cannot show with moves on a sealed Sprite is marked suspected. It runs after a push: it warns, it does not block a merge. The entries of 30 December I started by hand." + (owner() ? "" : " What it wrote under each commit, it wrote to me.");
   $("entries").innerHTML = entries.map(e => {
     const live = e.kind !== "vote" && cases.find(x => x.id === e.sha && x.questions.length);
     const said = e.said.map(t => "<div>" + esc(t.replace(/\*\*/g, "").replace(/\n+https?:\S+$/, "")).replace(/\n+/g, "<br>") + "</div>").join("");
@@ -331,7 +331,7 @@ function open(id) {
   $("play").open = false;
   const quiet = !c.questions.length;
   $("play").hidden = quiet;
-  const more = [["caught", "The commit my saved test missed →"], ["replay", "Not only dinners: my own payment planner →"]].filter(([x]) => x !== c.id && cases.some(y => y.id === x));
+  const more = [["caught", "The commit my first test missed →"], ["replay", "Not only dinners: my own payment planner →"]].filter(([x]) => x !== c.id && cases.some(y => y.id === x));
   $("next").hidden = !more.length;
   $("next").innerHTML = more.map(([x, text]) => '<button data-go="' + x + '">' + text + "</button>").join("");
   $("next").querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go));

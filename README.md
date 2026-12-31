@@ -14,8 +14,9 @@ decision itself.
 It runs after a push. It warns; it does not block a merge.
 
 One catch on the demo repository, where I stage the commits a coding agent might push: after I voted to hold seats for the first party in line, commit `2f005ae` let a
-smaller party jump the queue while my saved test stayed green. The second look flagged it. The page shows both versions
-side by side under "The commit my saved test missed".
+smaller party jump the queue while the test saved at that vote stayed green. The second look flagged it. A test made from
+the same vote by today's code does catch it, so this is a gap that was closed, not one the saved tests cannot close. The
+page shows both versions side by side under "The commit my first test missed".
 
 <!-- DEMO: public URL and video go here at submission -->
 
