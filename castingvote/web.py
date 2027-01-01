@@ -1,5 +1,5 @@
 """The page. Stateless on purpose: a visitor's world is just their list of moves, replayed from a fresh start."""
-import difflib, functools, hashlib, json, os, re, secrets, textwrap, threading, time
+import difflib, functools, gzip, hashlib, json, os, re, secrets, textwrap, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -231,6 +231,15 @@ def slug(text):
     return name + "_call" if re.search(r"(^|_)(order\d+|elsewhere)$", name) else name
 
 
+def find(body, owner):
+    """The part of discovery that is plain code, run again now: search for moves on which the two versions differ."""
+    started = time.perf_counter()
+    c, question, built_src, _ = lookup(body, owner)
+    found = sandbox.call("prove", {"app": built_src, "rival": question["rival_src"], "test": c["case"]["test_app.py"]})
+    return {**{k: found.get(k) for k in ("sequence", "bounds", "reason")},
+            "sprite": sandbox.sprite("a"), "ms": round((time.perf_counter() - started) * 1000)}
+
+
 def decide(body, owner):
     started = time.perf_counter()
     c, question, built_src, moves = lookup(body, owner)
@@ -342,7 +351,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def send(self, status, body, kind="application/json"):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        packed = len(data) > 2000 and "gzip" in self.headers.get("accept-encoding", "")  # a phone gets 20 KB, not 100
+        if packed:
+            data = gzip.compress(data, 5)
         self.send_response(status)
+        if packed:
+            self.send_header("content-encoding", "gzip")
         for k, v in (("content-type", kind + "; charset=utf-8"), ("content-length", str(len(data))),
                      ("x-content-type-options", "nosniff"), ("cache-control", "no-store"),
                      ("content-security-policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -367,7 +381,7 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= MAX_BODY:
                 return self.send(413, {"error": "request too large"})
             body = json.loads(self.rfile.read(length))
-            handler = {"/api/run": run, "/api/decide": decide}.get(self.path)
+            handler = {"/api/run": run, "/api/decide": decide, "/api/find": find}.get(self.path)
             if not handler:
                 return self.send(404, {"error": "not found"})
             if not busy.acquire(timeout=15):

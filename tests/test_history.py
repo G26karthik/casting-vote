@@ -42,6 +42,11 @@ class History(unittest.TestCase):
         self.assertEqual(both, ["2f005ae"])
         self.assertNotEqual(self.votes["built"]["2f005ae"]["moves"], self.votes["rival"]["2f005ae"]["moves"])
 
+    def test_the_search_that_finds_the_difference_runs_again_on_request(self):
+        found = web.find({"case": "dinner", "q": 0}, False)
+        self.assertEqual([a for a, _ in found["sequence"]], ["join", "join", "cancel"])
+        self.assertGreater(found["bounds"]["states"], 0)
+
     def test_only_listed_commits_can_be_replayed(self):
         for bad in ({"against": "../../app"}, {"against": "2f005ae", "choice": "neither"}):
             with self.assertRaises((ValueError, KeyError)):

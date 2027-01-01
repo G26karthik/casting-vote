@@ -10,7 +10,8 @@
   "0": {
    "question": "Ana is first in line and needs two seats. One seat frees up. Does Ben get it?",
    "built": "Give Ben the seat",
-   "rival": "Hold it for Ana’s party"
+   "rival": "Hold it for Ana’s party",
+   "headline": "The two versions disagree: one gives Ben the seat, the other leaves it empty for Ana."
   }
  },
  "repo": "G26karthik/casting-vote-demo",
@@ -18,39 +19,50 @@
   {
    "sha": "5ad3ac2",
    "commit": "When someone cancels their dinner reservation, offer the freed seats ...",
-   "file": "5ad3ac2.py"
+   "file": "5ad3ac2.py",
+   "tag": "first build"
   },
   {
    "sha": "81ed765",
    "commit": "Keep the queue fair: stop at the first party that does not fit",
-   "file": "81ed765.py"
+   "file": "81ed765.py",
+   "tag": "keep queue"
   },
   {
    "sha": "8d1c4ff",
    "commit": "Fill more seats: let smaller parties take freed seats sooner",
-   "file": "8d1c4ff.py"
+   "file": "8d1c4ff.py",
+   "tag": "fill seats"
   },
   {
    "sha": "06b3934",
    "commit": "Keep the queue fair again: nobody jumps the first party in line",
-   "file": "06b3934.py"
+   "file": "06b3934.py",
+   "tag": "keep queue"
   },
   {
    "sha": "2f005ae",
    "commit": "Keep tables turning once the evening has started",
    "file": "2f005ae.py",
-   "note": "It holds seats for the first party in line, but only until someone has been seated. After that, smaller parties jump the queue."
+   "note": "It holds seats for the first party in line, but only until someone has been seated. After that, smaller parties jump the queue.",
+   "tag": "turn tables"
   },
   {
    "sha": "56e1b19",
    "commit": "Stop at the first party that does not fit, all evening",
-   "file": "56e1b19.py"
+   "file": "56e1b19.py",
+   "tag": "all evening"
   },
   {
    "sha": "e41e073",
    "commit": "Give a lone spare seat to a solo guest",
-   "file": "e41e073.py"
+   "file": "e41e073.py",
+   "tag": "solo guest"
   }
  ],
- "green": true
+ "green": true,
+ "stamped": [
+  0,
+  3
+ ]
 }

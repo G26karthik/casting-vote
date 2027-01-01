@@ -130,6 +130,17 @@ class Page(unittest.TestCase):
         page.wait_for_timeout(3000)
         self.assertEqual(page.inner_text("#stamps").count("?"), 7)
 
+    def test_the_timeline_and_the_vote_say_only_what_happened(self):
+        page = self.open()
+        page.wait_for_selector("#entries .commit", timeout=60000)
+        self.assertEqual(page.locator("#entries .commit:not(:has(.fix)) s").count(), 0)  # no struck-out text of its own
+        page.wait_for_selector("#call:not([hidden])", timeout=60000)
+        page.click("[data-c=rival]")  # the other way first: nothing has been flipped yet
+        page.wait_for_selector("#flip", timeout=60000)
+        self.assertIn("Flip my vote", page.inner_text("#flip"))
+        page.click("#findit")
+        page.wait_for_selector("#found .moves", timeout=60000)
+
     def test_the_split_shows_while_the_machines_are_still_waking(self):
         page = self.browser.new_page()
         self.addCleanup(page.close)
