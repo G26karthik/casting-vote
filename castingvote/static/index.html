@@ -197,7 +197,8 @@ async function show(show) {
   const {trace, ran} = reply;
   if (ticket !== seen) return;
   if (ran[0].sprite) $("mode").textContent = "The two versions were found earlier. Every move runs both, live, each on its own sealed Fly Sprite.";
-  $("verdict").innerHTML = "";
+  if (Object.values(voted).some(v => v.moves !== JSON.stringify(moves))) { voted = {}; stamps(); }  // a vote is about the moves it was cast on
+  if (!Object.keys(voted).length) $("verdict").innerHTML = "";
   const last = trace[trace.length - 1].worlds;
   draw(last, ran);
   const split = JSON.stringify(last[0]) !== JSON.stringify(last[1]);
@@ -205,7 +206,7 @@ async function show(show) {
   if (!fired) say("idle", "Both versions passed the same tests. So far they look identical.");
   else if (split) say("split", sameMoves() ? q.headline : "Here the two versions part ways. The differences are outlined.");
   else say("same", "Here they agree. Both versions do exactly the same thing with these moves.");
-  $("call").hidden = !(fired && split && !c.meta.caught);
+  $("call").hidden = !!c.meta.caught || (fired && !split);  // offered at once; withdrawn only if these moves agree
   $("story").textContent = moves.slice(0, fired ? moves.length : show).map(label).join(" · ") || "A fresh start.";
 }
 const sameMoves = () => JSON.stringify(moves) === JSON.stringify(q.sequence);
@@ -263,6 +264,7 @@ function pick(i) {
     " The search checked " + q.bounds.states + " distinct states. Discovery took " + c.seconds + " s.</p>" +
     (c.harness ? "<details><summary>The harness it wrote to drive this code</summary><pre>" + esc(c.harness) + "</pre></details>" : "") +
     (c.discarded.length ? "<p><b>Considered and not asked:</b></p><ul>" + c.discarded.map(d => "<li>" + esc(d.question) + " <i>(" + esc(d.why) + ")</i></li>").join("") + "</ul>" : "");
+  $("call").hidden = !!c.meta.caught;
   controls(); show(moves.length - 1).catch(oops);
   pick.timer = setTimeout(() => show(moves.length).catch(oops), 2500);  // show the difference once without being asked
 }

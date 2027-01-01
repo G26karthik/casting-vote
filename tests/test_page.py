@@ -110,6 +110,26 @@ class Page(unittest.TestCase):
         page.click("#why")
         page.wait_for_selector("#verdict details[open] .world >> nth=3", timeout=60000)  # both reasons, both run
 
+    def test_a_visitor_can_vote_before_the_reveal_and_the_reveal_does_not_wipe_it(self):
+        page = self.browser.new_page()
+        self.addCleanup(page.close)
+        held = []
+        page.route("**/api/run", held.append)  # asleep: nothing has been replayed yet
+        page.goto(self.url)
+        page.wait_for_selector("#call:not([hidden])", timeout=2000)
+        page.click("[data-c=built]")
+        page.wait_for_selector("#verdict .result", timeout=60000)
+        page.wait_for_timeout(3000)  # past the moment the page reveals the difference by itself
+        for route in list(held):
+            route.continue_()
+        page.wait_for_timeout(3000)
+        self.assertEqual(page.locator("#verdict .result").count(), 7)
+        self.assertNotIn("?", page.inner_text("#stamps"))
+        page.unroute("**/api/run")
+        page.click("#controls [data-i='1']")  # other moves: the old stamps would no longer be about what is shown
+        page.wait_for_timeout(3000)
+        self.assertEqual(page.inner_text("#stamps").count("?"), 7)
+
     def test_the_split_shows_while_the_machines_are_still_waking(self):
         page = self.browser.new_page()
         self.addCleanup(page.close)
