@@ -1,5 +1,5 @@
 """The page. Stateless on purpose: a visitor's world is just their list of moves, replayed from a fresh start."""
-import difflib, functools, hashlib, json, os, re, secrets, threading, time
+import difflib, functools, hashlib, json, os, re, secrets, textwrap, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -48,7 +48,45 @@ def timeline(owner):
         if not (posted and entry["kind"] in ("quiet", "incomplete")):
             latest[key] = entry
     entries = list(latest.values())
+    for e in entries:
+        correct(e)
     return {"repo": os.environ.get("CV_GITHUB_REPO", ""), "entries": entries[-12:]}
+
+
+def squash(text):
+    return " ".join(text.split()).lower()
+
+
+def correct(entry):
+    """The log is history and is never rewritten. An early version called a sentence of a commit message "a written
+    rule"; where an entry still says so, say what is wrong with it beside it."""
+    heading = "**This breaks a written rule:** "
+    said = [t.split("\n", 1)[0][len(heading):] for t in entry["said"] if t.startswith(heading)]
+    rules = DATA / "cases" / (entry["sha"] or "-") / "RULES.md"
+    written = squash(rules.read_text(encoding="utf-8")) if rules.is_file() else ""
+    if any(squash(x) in squash(entry["title"]) and squash(x) not in written for x in said):
+        entry["correction"] = ("Correction: that sentence is the commit's own message, not a written rule. The comment "
+                               "is shown as it was posted; the agent now words it “does not do what its message says”.")
+
+
+def history(c):
+    """The real commits a vote on this question is judged against, oldest first, as (description, source). An example
+    ships its own; a question from the watched repository gets every commit the agent has checked."""
+    folder = c["folder"]
+    if listed := c["meta"].get("later"):
+        return [(x, (folder / ("history" if "sha" in x else "later") / x["file"]).read_text(encoding="utf-8"))
+                for x in listed]
+    log = DATA / "log.jsonl"
+    if folder.parent != DATA / "cases" or not log.exists():
+        return []
+    shas = dict.fromkeys(e["sha"] for e in map(json.loads, log.read_text(encoding="utf-8").splitlines())
+                         if e["kind"] != "vote" and e["sha"])
+    found = []
+    for sha in [s for s in shas if (DATA / "cases" / s / "app.py").is_file()][-12:]:
+        message = (DATA / "cases" / sha / "REQUEST.md").read_text(encoding="utf-8").strip().splitlines() or [sha]
+        found.append(({"sha": sha, "commit": textwrap.shorten(message[0], 80, placeholder="…"), "file": sha},
+                      (DATA / "cases" / sha / "app.py").read_text(encoding="utf-8")))
+    return found
 
 
 def load_cases(owner=False):
@@ -102,8 +140,12 @@ def public_case(cid, c):
     return {"harness": c["recorded"].get("harness", ""), "saved_test": saved.read_text(encoding="utf-8") if saved.exists() else "",
             "id": cid, "meta": c["meta"], "request": c["case"]["REQUEST.md"], "rules": c["case"]["RULES.md"],
             "actions": actions(c), "seconds": c["recorded"]["seconds"],
+            "history": [x for x, _ in history(c)],
             "questions": [{**{k: q[k] for k in ("question", "headline", "built", "rival", "sequence", "bounds")},
                            "rule": q.get("rule"), "policy": q.get("policy", False),
+                           # a promise quoted from the commit message is not one of the owner's written rules
+                           "from_message": bool(q.get("rule")) and not q.get("policy", False)
+                           and squash(q["rule"]) not in squash(c["case"]["RULES.md"]),
                            "recorded": q["trace"][-1]["worlds"],  # shown, and labelled, if the live replay is down
                            "opening": q["trace"][-2:][0]["worlds"],  # shown, and labelled, while the machines wake
                            "diff": diff(driven(c), q["rival_src"])} for q in c["recorded"]["questions"]],
@@ -173,9 +215,13 @@ def lookup(body, owner):
 
 
 def run(body, owner):
-    _, question, built_src, moves = lookup(body, owner)
+    c, question, built_src, moves = lookup(body, owner)
+    rival_src = question["rival_src"]
+    if "against" in body:  # what was voted for, beside one of the listed commits
+        built_src = (built_src, rival_src)[{"built": 0, "rival": 1}[body["choice"]]]
+        rival_src = {x.get("sha") or x["file"]: src for x, src in history(c)}[body["against"]]
     took = {}
-    trace = run_both(built_src, question["rival_src"], moves, took)
+    trace = run_both(built_src, rival_src, moves, took)
     return {"trace": trace, "ran": [{"sprite": sandbox.sprite(side), "ms": took[side]} for side in "ab"]}
 
 
@@ -186,6 +232,7 @@ def slug(text):
 
 
 def decide(body, owner):
+    started = time.perf_counter()
     c, question, built_src, moves = lookup(body, owner)
     chosen = {"built": 0, "rival": 1}[body["choice"]]
     (trace, *again), (more,) = run_each(built_src, question["rival_src"], [moves, *engine.orderings(moves)], [
@@ -197,22 +244,25 @@ def decide(body, owner):
     code = engine.test_file(engine.make_test(slug(question["question"]), decision, trace, chosen, again, **more),
                             c["recorded"].get("harness", ""))
     sources = (built_src, question["rival_src"])
-    changes = c["meta"].get("later", [])
+    changes = history(c)
     other = ("rival", "built")[chosen]
-    texts = [(c["folder"] / "later" / x["file"]).read_text(encoding="utf-8") for x in changes]
-    jobs = [(sources[0], code), (sources[1], code), (sources[chosen], c["case"]["test_app.py"]), *((s, code) for s in texts)]
-    done = sandbox.call_many([["tests", {"src": s, "test": t}] for s, t in jobs] +
-                             [["world", {"src": s, "moves": moves}] for s in texts])
-    built_f, rival_f, original, *later_f = done[:len(jobs)]
-    ends = [world[-1] for world in done[len(jobs):]]
+    jobs = [["tests", {"src": s, "test": t}] for s, t in
+            ((sources[0], code), (sources[1], code), (sources[chosen], c["case"]["test_app.py"]))]
+    built_f, rival_f, original, *judged_later = judged(jobs, [src for _, src in changes], code, moves)
     results = {"built": built_f, "rival": rival_f}
     keys = engine.scope(trace)
 
     def shown(world):
         return [[k, [world["status"], world["value"]] if k == engine.ANSWER else world["state"].get(k)] for k in keys]
 
-    later = [{**x, "verdict": engine.verdict(f), "got": shown(end), "diff": diff(built_src, src, "today", x["file"])}
-             for x, f, src, end in zip(changes, later_f, texts, ends)]
+    later, before = [], c["case"].get("before.py") or built_src
+    for (x, src), (failures, world, suite) in zip(changes, judged_later):
+        verdict = engine.verdict(failures)
+        real = "sha" in x  # a real commit is shown against the one before it, an invented change against today's code
+        later.append({**x, "verdict": verdict, "passed": not suite, "got": shown(world[-1]) if world else [],
+                      "moves": None if verdict == "ok" else engine.broken_moves(failures, moves),
+                      "diff": diff(before, src, "before", x["file"]) if real else diff(built_src, src, "today", x["file"])})
+        before = src
     live = c["folder"].parent == DATA / "cases"  # never the samples: only the owner's own changes are remembered
     problem = ""
     if original:
@@ -237,7 +287,28 @@ def decide(body, owner):
     kept = shown(trace[-1]["worlds"][chosen])
     return {"test": code, "results": results, "original_failures": original, "later": later, "saved": saved,
             "filed_in_box": filed, "live": live, "problem": problem, "kept": kept, "replaced": replaced,
-            "situations": 1 + len(more["others"]) + len(more["busy"])}
+            "situations": 1 + len(more["others"]) + len(more["busy"]),
+            "ran": {"sprite": sandbox.sprite("a"), "ms": round((time.perf_counter() - started) * 1000)}}
+
+
+def judged(jobs, sources, code, moves):
+    """Run the jobs, then the new test and the example moves on each later version, in one trip. A version that will
+    not even load must not take the vote down with it: then each is asked for alone."""
+    repo_tests = jobs[2][1]["test"]
+    pair = lambda src: [["tests", {"src": src, "test": code}], ["world", {"src": src, "moves": moves}],
+                        ["tests", {"src": src, "test": repo_tests}]]
+    try:
+        done = sandbox.call_many(jobs + [job for src in sources for job in pair(src)])
+        each = [done[i:i + 3] for i in range(len(jobs), len(done), 3)]
+    except ValueError:
+        done, each = sandbox.call_many(jobs), []
+        for src in sources:
+            try:
+                each.append(sandbox.call_many(pair(src)))
+            except ValueError as e:
+                broken = [f"suite: {type(e).__name__}: {e}"]
+                each.append([broken, None, broken])
+    return done[:len(jobs)] + each
 
 
 def remember(name, code, chosen_src, other_src):

@@ -66,7 +66,7 @@ class Page(unittest.TestCase):
         page.wait_for_timeout(8000)
         shown = "rival" if "change that would fix it" in page.inner_text("#verdict") else "built"
         self.assertIn("Your test keeps", page.inner_text("#verdict"))
-        self.assertEqual(shown, sent[-1])
+        self.assertEqual(page.get_attribute("[data-c=" + shown + "]", "aria-pressed"), "true")  # what shows is what is marked
 
     def test_a_visitor_is_not_told_they_cast_the_owner_s_votes(self):
         page = self.open()
@@ -90,6 +90,25 @@ class Page(unittest.TestCase):
             page.wait_for_selector("#call:not([hidden])", timeout=60000)
             box = page.locator("#choices button >> nth=0").bounding_box()
             self.assertLessEqual(box["y"] + box["height"], height, width)
+
+    def test_one_vote_stamps_every_commit_and_flipping_finds_the_one_wrong_either_way(self):
+        page = self.open()
+        marks = lambda: page.eval_on_selector_all(".stamp b", "s => s.map(x => x.textContent).join('')")
+        page.wait_for_selector("#call:not([hidden])", timeout=60000)
+        self.assertEqual(marks(), "???????")
+        page.click("[data-c=built]")
+        page.wait_for_selector(".stamp.ok >> nth=2", timeout=60000)
+        page.wait_for_timeout(1500)
+        self.assertEqual(marks(), "✓✗✓✗✗✗✓")
+        self.assertEqual(page.get_attribute("[data-c=built]", "aria-pressed"), "true")
+        page.click("#flip")
+        page.wait_for_selector("#why", timeout=60000)
+        page.wait_for_timeout(1500)
+        self.assertEqual(marks(), "✗✓✗✓✗✓✗")
+        self.assertIn("6 of 7 just changed sides", page.inner_text("#histline"))
+        self.assertIn("2f005ae breaks it whichever way you vote", page.inner_text("#either"))
+        page.click("#why")
+        page.wait_for_selector("#verdict details[open] .world >> nth=3", timeout=60000)  # both reasons, both run
 
     def test_the_split_shows_while_the_machines_are_still_waking(self):
         page = self.browser.new_page()

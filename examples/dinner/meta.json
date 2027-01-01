@@ -1,33 +1,56 @@
 {
  "title": "New Year's Eve dinner",
  "hook": "My coding agent decided who gets the last seat.",
- "sub": "I asked it to hand freed seats to the waitlist. It did, and the tests passed. I never said who goes first. One vote from me now guards every later commit.",
+ "sub": "I asked it to hand freed seats to the waitlist. It did, the tests passed, and I never said who goes first.",
  "labels": {
   "join": "{name} joins the waitlist, party of {size}",
   "cancel": "{seats} seat frees up"
  },
- "later": [
-  {
-   "file": "tidy.py",
-   "commit": "Tidy up the waitlist query",
-   "by": "staged example: an agent, next week"
-  },
-  {
-   "file": "fairer.py",
-   "commit": "Be fairer to big groups",
-   "by": "staged example: an agent, the week after"
-  },
-  {
-   "file": "cleanup.py",
-   "commit": "Clear older waitlist rows after each offer",
-   "by": "staged example: an agent, a month later"
-  }
- ],
  "ask": {
   "0": {
-   "question": "One seat opens. Does Ben get it, or do we hold it for Ana?",
+   "question": "Ana is first in line and needs two seats. One seat frees up. Does Ben get it?",
    "built": "Give Ben the seat",
    "rival": "Hold it for Ana’s party"
   }
- }
+ },
+ "repo": "G26karthik/casting-vote-demo",
+ "later": [
+  {
+   "sha": "5ad3ac2",
+   "commit": "When someone cancels their dinner reservation, offer the freed seats ...",
+   "file": "5ad3ac2.py"
+  },
+  {
+   "sha": "81ed765",
+   "commit": "Keep the queue fair: stop at the first party that does not fit",
+   "file": "81ed765.py"
+  },
+  {
+   "sha": "8d1c4ff",
+   "commit": "Fill more seats: let smaller parties take freed seats sooner",
+   "file": "8d1c4ff.py"
+  },
+  {
+   "sha": "06b3934",
+   "commit": "Keep the queue fair again: nobody jumps the first party in line",
+   "file": "06b3934.py"
+  },
+  {
+   "sha": "2f005ae",
+   "commit": "Keep tables turning once the evening has started",
+   "file": "2f005ae.py",
+   "note": "It holds seats for the first party in line, but only until someone has been seated. After that, smaller parties jump the queue."
+  },
+  {
+   "sha": "56e1b19",
+   "commit": "Stop at the first party that does not fit, all evening",
+   "file": "56e1b19.py"
+  },
+  {
+   "sha": "e41e073",
+   "commit": "Give a lone spare seat to a solo guest",
+   "file": "e41e073.py"
+  }
+ ],
+ "green": true
 }

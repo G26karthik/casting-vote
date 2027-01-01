@@ -54,7 +54,20 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600}
 select{border:1.5px solid var(--ink);border-radius:8px;background:var(--card);padding:5px 8px}
 .move{border:1.5px solid var(--line);border-radius:12px;padding:8px 10px}
 footer{font-size:13px;color:var(--soft);margin-top:30px}
-@media(max-width:700px){h1{font-size:26px;margin-top:10px}p.sub{font-size:15px;margin-bottom:8px}h2{font-size:19px}button.big{font-size:17px;padding:11px 18px}.banner{font-size:17px;padding:10px 12px;min-height:0}.story{font-size:14px;margin-bottom:8px}#box{gap:6px}#box .story{width:100%;font-size:13px}#box button{font-size:13px;padding:3px 11px}.worlds{gap:9px}.world{padding:10px 8px 12px}.world h3{font-size:15px}.world .does{font-size:12px;min-height:5.4em}.tag{padding:4px 7px;gap:5px}.tag svg{width:12px;height:16px}.chair{width:22px;height:28px}.zone>span{letter-spacing:.08em}}
+#history{margin:12px 0 4px}#histline{margin:0 0 7px;font:700 17px/1.35 var(--serif);display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+#histline button{font:600 14px var(--sans);padding:4px 13px;box-shadow:2px 2px 0 var(--ink)}
+#box{margin:10px 0 0}#box button{font-size:14px;padding:4px 13px;box-shadow:none}#box .story{font-size:14px}
+.stamps.busy .stamp{animation:wait .9s ease-in-out infinite alternate}@keyframes wait{to{opacity:.35}}@media(prefers-reduced-motion:reduce){.stamps.busy .stamp{animation:none}}
+.stamps{display:flex;gap:7px}.stamp{flex:1 1 0;min-width:0;border-radius:10px;padding:5px 2px 4px;box-shadow:none;border:2px dashed var(--soft);line-height:1.15}
+.stamp b{display:block;font:700 21px var(--serif)}.stamp code{display:block;font:11px var(--mono);overflow:hidden}
+.stamp.ok,.stamp.reversed,.stamp.changed,.stamp.error{border:2px solid var(--ink)}
+.stamp.ok{background:#e3f2e6;color:#10471f}.stamp.reversed{background:var(--hot);color:#fff}.stamp.changed{background:#fff0c2}.stamp.error{background:#e6e0d5}
+.stamp.both{outline:4px solid var(--ink);outline-offset:2px}
+#either{margin:9px 0 0;font:700 18px/1.35 var(--serif);color:var(--hot)}
+.result summary{display:flex;gap:4px 12px;flex-wrap:wrap;align-items:baseline}.result summary code{font:600 14px var(--mono)}.result summary span{flex:1 1 200px;font-weight:400}
+.result .inside{background:var(--paper);color:var(--ink);border-radius:10px;padding:10px 12px;margin-top:8px}.result .inside .worlds{margin:8px 0}.result .inside a{color:inherit}
+.fix{border-left:3px solid var(--hot);padding-left:8px;margin:5px 0;font-size:14px}
+@media(max-width:700px){#histline{font-size:15px}#either{font-size:15px}.stamps{gap:4px}.stamp b{font-size:17px}.stamp code{font-size:9px}h1{font-size:26px;margin-top:10px}p.sub{font-size:15px;margin-bottom:8px}h2{font-size:19px}button.big{font-size:17px;padding:11px 18px}.banner{font-size:17px;padding:10px 12px;min-height:0}.story{font-size:14px;margin-bottom:8px}#box{gap:6px}#box .story{width:100%;font-size:13px}#box button{font-size:13px;padding:3px 11px}.worlds{gap:9px}.world{padding:10px 8px 12px}.world h3{font-size:15px}.world .does{font-size:12px;min-height:5.4em}.tag{padding:4px 7px;gap:5px}.tag svg{width:12px;height:16px}.chair{width:22px;height:28px}.zone>span{letter-spacing:.08em}}
 @media(prefers-reduced-motion:reduce){button:hover,button:active{transform:none}}
 </style>
 </head>
@@ -65,16 +78,17 @@ footer{font-size:13px;color:var(--soft);margin-top:30px}
   <h1 id="hook">Waking up…</h1>
   <p class="sub" id="sub"></p>
   <h2 id="question" style="margin-top:8px"></h2>
-  <p class="story" id="story"></p>
-  <div class="row" id="controls"></div>
   <div class="banner idle" id="banner" role="status" aria-live="polite">Both versions passed the same tests.</div>
   <div id="call" hidden>
     <p class="ask"><b>Your casting vote.</b> <span>Which did you mean? Your answer becomes a test.</span></p>
     <div class="row chips" id="choices"></div>
   </div>
+  <div id="history" hidden><div id="histline" aria-live="polite"></div><div class="stamps" id="stamps"></div><div id="either" aria-live="polite"></div></div>
+  <div class="row chips" id="box" hidden></div>
   <div class="worlds" id="worlds"></div>
+  <p class="story" id="story"></p>
+  <div class="row" id="controls"></div>
   <div id="verdict" aria-live="polite"></div>
-  <div class="row chips" id="box" style="margin-top:14px" hidden></div>
   <nav class="row chips" id="calls" aria-label="Other decisions in this change"></nav>
   <p class="row chips" id="next" hidden></p>
 
@@ -140,19 +154,25 @@ const answer = w => w.status === "ok" ? show_value(w.value) : w.status;
 function draw(pair, ran) {
   const answers = pair.map(w => JSON.stringify([w.status, w.value]));
   const old = {};
-  document.querySelectorAll("[data-w]").forEach(w => w.querySelectorAll("[data-k]").forEach(e => old[w.dataset.w + e.dataset.k] = e.getBoundingClientRect()));
-  const names = [[c.meta.mine || "What the agent built", q.built, "--a"], [c.meta.theirs || (q.rule ? "What your rule says" : "Another reasonable reading"), q.rival, "--b"]];
-  $("worlds").innerHTML = pair.map((w, i) => '<article class="world" data-w="' + i + '" style="--c:var(' + names[i][2] + ')"><h3>' + names[i][0] +
-    '</h3><p class="does">' + esc(names[i][1]) + "</p>" + Object.keys(w.state).map(k => zone(k, w.state[k], pair[1 - i].state[k])).join("") +
-    (answers[0] !== answers[1] ? zone("answer to the last move", answer(w), answer(pair[1 - i])) : "") +
-    (w.status === "rejected" ? '<p class="fail">That last move was refused.</p>' : "") +
-    '<p class="ran">' + (!ran ? "recorded earlier, not run now" : (ran[i].sprite ? "ran on Sprite " + esc(ran[i].sprite) : "ran here") + " · " + ran[i].ms + " ms") + "</p></article>").join("");
+  $("worlds").querySelectorAll("[data-w]").forEach(w => w.querySelectorAll("[data-k]").forEach(e => old[w.dataset.w + e.dataset.k] = e.getBoundingClientRect()));
+  const names = [[c.meta.mine || "What the agent built", q.built], [c.meta.theirs || (q.from_message ? "What its message says" : q.rule ? "What your rule says" : "Another reasonable reading"), q.rival]];
+  $("worlds").innerHTML = cards(pair, names, ran);
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  document.querySelectorAll("[data-w]").forEach(w => w.querySelectorAll("[data-k]").forEach(e => {
+  $("worlds").querySelectorAll("[data-w]").forEach(w => w.querySelectorAll("[data-k]").forEach(e => {
     const was = old[w.dataset.w + e.dataset.k], now = e.getBoundingClientRect();
     if (was && (was.x !== now.x || was.y !== now.y))
       e.animate([{transform:"translate(" + (was.x - now.x) + "px," + (was.y - now.y) + "px)"}, {transform:"none"}], {duration:650, easing:"cubic-bezier(.3,1.3,.5,1)"});
   }));
+}
+
+/* two versions side by side: what each one shows after the same moves */
+function cards(pair, names, ran) {
+  const answers = pair.map(w => JSON.stringify([w.status, w.value]));
+  return pair.map((w, i) => '<article class="world" data-w="' + i + '" style="--c:var(' + (i ? "--b" : "--a") + ')"><h3>' + esc(names[i][0]) +
+    '</h3><p class="does">' + esc(names[i][1]) + "</p>" + Object.keys(w.state).map(k => zone(k, w.state[k], pair[1 - i].state[k])).join("") +
+    (answers[0] !== answers[1] ? zone("answer to the last move", answer(w), answer(pair[1 - i])) : "") +
+    (w.status === "rejected" ? '<p class="fail">That last move was refused.</p>' : "") +
+    '<p class="ran">' + (!ran ? "recorded earlier, not run now" : (ran[i].sprite ? "ran on Sprite " + esc(ran[i].sprite) : "ran here") + " · " + ran[i].ms + " ms") + "</p></article>").join("");
 }
 
 /* show: how many of the moves have happened */
@@ -205,7 +225,7 @@ function controls() {
 }
 
 const asked = () => ({question: q.question, built: q.built, rival: q.rival, ...(c.meta.ask?.[qi] || {})});
-const tab = (x, n) => x.policy ? "When Box already has my answer" : x.rule ? "If it is written down" : "Decision " + (n + 1);
+const tab = (x, n) => x.policy ? "When Box already has my answer" : x.from_message ? "What its message promised" : x.rule ? "If it is written down" : "Decision " + (n + 1);
 
 /* the same change, judged with and without one sentence in the Box file: asking becomes "you already told me" */
 function boxSwitch() {
@@ -213,26 +233,27 @@ function boxSwitch() {
   const silent = told < 0 ? -1 : c.questions.findIndex(x => !x.rule && JSON.stringify(x.sequence) === JSON.stringify(c.questions[told].sequence));
   $("box").hidden = silent < 0 || (qi !== told && qi !== silent);
   if ($("box").hidden) return;
-  $("box").innerHTML = '<span class="story" style="margin:0">Two recorded runs. My Box rules file:</span>' +
+  $("box").innerHTML = '<span class="story" style="margin:0">My rules file in Box (two recorded runs):</span>' +
     [[silent, "without"], [told, "with “" + c.questions[told].rule.split(":")[0] + "”"]]
       .map(([n, text]) => '<button aria-pressed="' + (n === qi) + '" data-n="' + n + '">' + esc(text) + "</button>").join("");
   $("box").querySelectorAll("button").forEach(b => b.onclick = () => { pick(+b.dataset.n); $("question").scrollIntoView({block: "start"}); });
 }
 
 function pick(i) {
-  qi = i; q = c.questions[i]; moves = structuredClone(q.sequence); voted = null;
+  qi = i; q = c.questions[i]; moves = structuredClone(q.sequence); voted = {};
   const words = asked();
   boxSwitch();
-  $("question").textContent = q.rule ? "This is already written down, so there is nothing to ask. The code breaks it: “" + q.rule + "”" : words.question;
+  $("question").textContent = q.from_message ? "The commit says it will: “" + q.rule + "”. The code does not do that." : q.rule ? "This is already written down, so there is nothing to ask. The code breaks it: “" + q.rule + "”" : words.question;
+  $("stamps").innerHTML = ""; stamps();
   $("calls").innerHTML = c.questions.length > 1 ? '<span class="story" style="margin:0">In this change:</span>' + c.questions.map((x, n) => '<button aria-pressed="' + (n === i) + '" data-n="' + n + '">' + tab(x, n) + "</button>").join("") : "";
-  $("call").querySelector("b").textContent = q.rule ? "Already decided." : "Your casting vote.";
-  $("call").querySelector("span").textContent = q.rule ? "Turn the written rule into a test, so a later change that breaks it is flagged." : "Which did you mean? Your answer becomes a test.";
+  $("call").querySelector("b").textContent = q.from_message ? "Its own message." : q.rule ? "Already decided." : "Your casting vote.";
+  $("call").querySelector("span").textContent = q.from_message ? "Turn that sentence into a test, so a later change that breaks it is flagged." : q.rule ? "Turn the written rule into a test, so a later change that breaks it is flagged." : "Which did you mean? Your answer becomes a test.";
   $("calls").querySelectorAll("button").forEach(b => b.onclick = () => { pick(+b.dataset.n); $("question").scrollIntoView({block: "start"}); });
   $("verdict").innerHTML = "";
   $("call").hidden = true;  // nothing from the last example stays clickable while this one loads
   $("worlds").innerHTML = "";
   say("idle", "Running both versions…");
-  $("choices").innerHTML = q.rule ? '<button data-c="rival">Protect my rule</button>'
+  $("choices").innerHTML = q.rule ? '<button data-c="rival">' + (q.from_message ? "Hold it to its message" : "Protect my rule") + "</button>"
     : '<button data-c="built">' + esc(words.built) + '</button><button data-c="rival">' + esc(words.rival) + '</button><button data-c="neither">Neither, or does not matter</button>';
   $("choices").querySelectorAll("button").forEach(b => b.onclick = () => choose(b.dataset.c).catch(e => $("verdict").textContent = e.message));
   $("proof").innerHTML = c.meta.caught ? "<p><b>The only difference between the two commits:</b></p><pre>" + esc(q.diff) + "</pre><p><b>The test saved at my vote, which passes on both:</b></p><pre>" + esc(c.saved_test) + "</pre>" : (q.rule || c.meta.ask?.[i] ? "<p><b>The question as the agent asked it:</b> " + esc(q.question) + "<br><b>Built:</b> " + esc(q.built) + " <b>Other reading:</b> " + esc(q.rival) + "</p>" : "") +
@@ -246,39 +267,108 @@ function pick(i) {
   pick.timer = setTimeout(() => show(moves.length).catch(oops), 2500);  // show the difference once without being asked
 }
 
-const RESULT = {reversed: "Flagged: this brings back what you turned down.", changed: "Worth a look: neither what you chose nor what you turned down.",
-  error: "Could not check: your test does not run on this version.", ok: "Your vote still holds, so you are not interrupted."};
-let voted = null;  // the last vote on this question, to show what flipping it changes
+const RESULT = {reversed: "does what you turned down", changed: "does neither thing you were shown", error: "your test could not run on it", ok: "keeps your call"};
+const MARK = {ok: "✓", reversed: "✗", changed: "~", error: "!"};
+let voted = {};  // choice -> its result, for the moves on screen: what flipping changes, and what no choice can save
+const key = x => x.sha || x.file.replace(/\.py$/, "");
+const counted = n => n + (c.history.every(x => x.sha) ? " commit" : " staged change") + (n === 1 ? "" : "s");
+const either = () => c.history.filter(x => ["built", "rival"].every(v => voted[v]?.later.find(y => y.file === x.file)?.verdict === "reversed"));
+
+/* one stamp per commit, blank until a vote writes the test that judges them */
+function stamps(d, choice) {
+  $("history").hidden = !c.history.length || !q || q.from_message;
+  const results = d?.later || [], both = d ? either() : [];
+  const broken = results.filter(x => x.verdict === "reversed").length, odd = results.filter(x => x.verdict === "changed" || x.verdict === "error").length;
+  const flip = !d || q.rule || (d.live && owner()) ? "" : '<button id="flip">' + (choice === "built" ? "Flip my vote ⇄" : "Flip it back ⇄") + "</button>";
+  const source = c.history.every(x => x.sha) ? (c.meta.live ? (owner() ? "your repository" : "my demo repository") : "my demo repository") : "";
+  $("choices").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", !!d && b.dataset.c === choice));
+  $("stamps").classList.remove("busy");
+  const other = d && voted[choice === "built" ? "rival" : "built"];
+  const swapped = other ? results.filter(x => other.later.find(y => y.file === x.file)?.verdict !== x.verdict).length : 0;
+  const green = d ? results.length && results.every(x => x.passed) : c.meta.green;
+  $("histline").innerHTML = !d ? "<span>" + (green ? "All " + counted(c.history.length) + (source ? " from " + source : "") + " pass the tests. " + (q.rule ? "That one sentence judges them anyway." : "Your vote will judge them anyway.")
+        : (q.rule ? "That one sentence can judge " : "Your vote will judge ") + counted(c.history.length) + (source ? " from " + source : "") + ".") + "</span>"
+    : "<span>" + (green && !swapped ? "All " + results.length + " pass the tests. " : "") + (swapped ? swapped + " of " + results.length + " just changed sides. " : "") + (q.rule ? "That one sentence" : swapped ? "This vote" : "Your vote") + (broken ? " breaks on " + broken + (swapped ? "" : " of " + counted(results.length))
+        : odd ? " is unclear on " + odd + (swapped ? "" : " of " + counted(results.length)) : " holds on all " + (swapped ? results.length : counted(results.length))) + ".</span>" + flip;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!d || $("stamps").children.length !== c.history.length) {
+    $("stamps").innerHTML = c.history.map((x, i) => '<button class="stamp" data-i="' + i + '" title="' + esc(x.commit) + '" aria-label="' + esc(key(x) + ": not judged yet") + '"><b>?</b><code>' + esc(key(x)) + "</code></button>").join("");
+  }
+  [...$("stamps").children].forEach((b, i) => {
+    const x = results[i], paint = () => {
+      b.className = "stamp " + x.verdict + (both.includes(c.history[i]) ? " both" : "") + (still ? "" : " flip");
+      b.firstChild.textContent = MARK[x.verdict];
+      b.setAttribute("aria-label", key(c.history[i]) + ": " + RESULT[x.verdict]);
+    };
+    b.onclick = () => { const row = document.querySelector('#verdict details[data-i="' + i + '"]'); if (row) { row.open = true; row.scrollIntoView({block: "start", behavior: "smooth"}); } };
+    if (x) still ? paint() : setTimeout(() => { if (voted[choice] === d) paint(); }, 130 * i);
+  });
+  $("either").innerHTML = both.length ? esc(both.map(key).join(", ")) + (both.length === 1 ? " breaks" : " break") + ' it whichever way you vote. <button id="why">Why?</button>' : "";
+  if ($("why")) $("why").onclick = () => $("stamps").children[c.history.indexOf(both[0])].click();
+  if ($("flip")) $("flip").onclick = () => choose(choice === "built" ? "rival" : "built").catch(e => $("verdict").textContent = e.message);
+}
+
+/* why a commit is marked: the moves that broke the test, run now on both versions */
+async function evidence(row, d, choice) {
+  const i = +row.dataset.i, x = d.later[i], box = row.querySelector(".inside"), words = asked();
+  const names = {built: words.built, rival: words.rival};
+  const views = either().includes(c.history[i]) ? ["built", "rival"] : [choice];
+  box.innerHTML = (x.note ? "<p><b>" + esc(x.note) + "</b></p>" : "") + views.map(v => "<div></div>").join("") +
+    "<details><summary>What this commit changed</summary><pre>" + esc(x.diff) + "</pre></details>" +
+    (x.sha && c.meta.repo ? '<a href="https://github.com/' + esc(c.meta.repo) + "/commit/" + esc(x.sha) + '">The commit on GitHub</a>' : "");
+  await Promise.all(views.map(async (v, n) => {
+    const y = voted[v].later[i], at = box.children[(x.note ? 1 : 0) + n], moves = y.moves || JSON.parse(voted[v].moves);
+    at.innerHTML = "<p>" + (views.length > 1 ? "<b>If you meant “" + esc(names[v]) + "”:</b> " : "") + esc(moves.map(label).join(" · ")) + '</p><p class="story">Running both…</p>';
+    try {
+      const {trace, ran} = await api("/api/run", {case:c.id, q:qi, against: x.sha || x.file, choice: v, moves}, () => {});
+      at.querySelector(".story").outerHTML = '<div class="worlds">' + cards(trace[trace.length - 1].worlds, [["What you voted for", names[v]], [x.sha ? "Commit " + x.sha : "The later change", x.commit]], ran) + "</div>";
+    } catch (e) { at.querySelector(".story").textContent = "The live replay did not answer: " + e.message + ". Close and open this row to try again."; row.dataset.seen = ""; }
+  }));
+}
 const facts = pairs => pairs.map(([k, v]) => k + ": " + show_value(v)).join(" · ");
 
 async function choose(choice) {
-  if (choice === "neither") return $("verdict").innerHTML = "<p>Left alone. Nothing is remembered and nothing changes.</p>";
-  const asking = q, shown = JSON.stringify(moves), before = voted;
+  if (choice === "neither") { voted = {}; stamps(); return $("verdict").innerHTML = "<p>Left alone. Nothing is remembered and nothing changes.</p>"; }
+  const asking = q, shown = JSON.stringify(moves);
   if (choose.busy === asking) return;  // one vote at a time, so the reply shown (and saved) is never an older one
   choose.busy = asking;
-  const d = await api("/api/decide", {case:c.id, q:qi, choice, moves}, () => $("verdict").textContent = "Writing the test and running it…")
+  const ask = (choice, wait = () => {}) => api("/api/decide", {case:c.id, q:qi, choice, moves: JSON.parse(shown)}, wait);
+  const ready = choose.next?.for === asking && choose.next.key === shown + choice ? choose.next.reply : null;
+  if (c.history.length && !ready) {
+    $("choices").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.c === choice));
+    $("stamps").classList.add("busy");
+    $("histline").innerHTML = "<span>Writing your test and running it on " + counted(c.history.length) + "…</span>";
+  }
+  const d = await Promise.resolve(ready).then(early => early || ask(choice, () => $("verdict").textContent = "Writing the test and running it…"))
     .finally(() => { if (choose.busy === asking) choose.busy = null; });
+  if (asking.from_message) d.later = [];  // only this commit made that promise, so older ones are not judged by it
   if (q !== asking || JSON.stringify(moves) !== shown) return;  // the visitor has moved on
-  voted = d;
-  requestAnimationFrame(() => $("verdict").scrollIntoView({block: "start", behavior: "smooth"}));
+  d.moves = shown;
+  if (Object.values(voted).some(other => other.moves !== shown)) voted = {};  // a different example is a different test
+  voted[choice] = d;
+  stamps(d, choice);
+  const opposite = choice === "built" ? "rival" : "built";
+  if (c.history.length && !d.live && !q.rule && !voted[opposite])
+    choose.next = {for: asking, key: shown + opposite, reply: ask(opposite).catch(() => null)};
+  requestAnimationFrame(() => (d.later.length ? $("history") : $("verdict")).scrollIntoView({block: d.later.length ? "nearest" : "start", behavior: "smooth"}));
   const mark = f => f.length ? '<span class="fail">✗ fails</span>' : '<span class="pass">✓ passes</span>';
   const status = d.saved ? "Saved as your decision" + (d.filed_in_box ? " and filed in Box." : ".")
     : d.problem ? "Not saved: " + d.problem + "."
     : !d.live ? "Preview only, nothing saved. This is a sample."
     : owner() ? "Preview only, nothing saved. Open your owner link to save." : "Preview only, nothing saved. This is my change, so only my votes are kept.";
-  // samples only: on your own change a second click would overwrite the decision you just saved
-  const flip = q.rule || d.live ? "" : '<button id="flip">Try the opposite vote</button>';
-  $("verdict").innerHTML = (d.later.length ? "<div class='row' style='margin-top:18px;justify-content:space-between'><h2 style='margin:0'>The same later changes, judged by your vote</h2>" + flip + "</div>" + d.later.map((x, i) =>
-      '<div class="result ' + x.verdict + (before && before.later[i]?.verdict !== x.verdict ? " flip" : "") + '"><small>“' + esc(x.commit) + "” · " + esc(x.by) + "</small><b>" + RESULT[x.verdict] + "</b><small>Same moves: " + esc(facts(x.got)) +
-      "</small><details><summary>The change</summary><pre>" + esc(x.diff) + "</pre></details></div>").join("") : "") +
+  $("verdict").innerHTML = (d.later.length ? "<h2 style='margin-top:14px'>" + (d.later.every(x => x.sha) ? "Each commit" : "Each later change") + ", judged by your vote</h2>" +
+      "<p class='story'>Your new test ran on every one just now" + (d.ran.sprite ? " on Sprite " + esc(d.ran.sprite) : "") + " (" + (d.ran.ms / 1000).toFixed(1) + " s for the whole vote). " + (c.meta.repo ? "I staged these commits. " : "") + "Open a line to watch what it does.</p>" + d.later.map((x, i) =>
+      '<details class="result ' + x.verdict + '" data-i="' + i + '"><summary>' + MARK[x.verdict] + " <code>" + esc(key(x)) + "</code><span>“" + esc(x.commit) + "”" + (x.by ? " · " + esc(x.by) : "") + "</span><b>" + RESULT[x.verdict] + '</b></summary><div class="inside"></div></details>').join("") : "") +
     "<p><b>Your test keeps</b> " + esc(facts(d.kept)) + ". Nothing else" + (d.situations > 1 ? ", here and in " + (d.situations - 1) + " other situations where the two versions differ" : "") + ".</p>" +
     (d.replaced.length ? "<p><b>Replaces your earlier call:</b> " + d.replaced.map(esc).join("; ") + "</p>" : "") +
     "<p><i>" + esc(status) + "</i></p><p>New test on what your agent built: " + mark(d.results.built) + ". On the other version: " + mark(d.results.rival) +
     ". Your old tests on your choice: " + mark(d.original_failures) + ".</p>" +
-    '<div class="row">' + (d.later.length ? "" : flip) + '<button id="copy">Copy the test</button></div>' +
-    (choice === "rival" ? "<details><summary><b>" + (q.rule ? "The shipped code breaks the rule." : "The shipped code does not do what you meant.") + "</b> The change that would fix it</summary><pre>" + esc(q.diff) + "</pre></details>" : "") +
+    '<div class="row"><button id="copy">Copy the test</button></div>' +
+    (choice === "rival" ? "<details><summary><b>" + (q.from_message ? "The shipped code does not do what its message says." : q.rule ? "The shipped code breaks the rule." : "The shipped code does not do what you meant.") + "</b> The change that would fix it</summary><pre>" + esc(q.diff) + "</pre></details>" : "") +
     "<details><summary>Read the test</summary><pre>" + esc(d.test) + "</pre></details>";
-  if ($("flip")) $("flip").onclick = () => choose(choice === "built" ? "rival" : "built").catch(e => $("verdict").textContent = e.message);
+  $("verdict").querySelectorAll("details[data-i]").forEach(row => row.addEventListener("toggle", () => {
+    if (row.open && !row.dataset.seen) { row.dataset.seen = "1"; evidence(row, d, choice); }
+  }));
   $("copy").onclick = () => navigator.clipboard.writeText(d.test).then(() => $("copy").textContent = "Copied", () => $("copy").textContent = "Open “Read the test” to copy");
 }
 
@@ -302,12 +392,12 @@ async function timeline() {
   $("timeline").hidden = $("pulse").hidden = !entries.length;
   if (!entries.length) return;
   const commits = entries.filter(e => e.kind !== "vote"), flagged = commits.filter(e => e.kind === "regression").length;
-  $("pulse").innerHTML = '<a href="#timeline">● Watching a repository on its own: ' + commits.length + (commits.length === 1 ? " commit checked, " : " commits checked, ") + flagged + " flagged ↓</a>" +
-    (cases.some(x => x.id === "caught") ? ' · <a href="?case=caught">see the one my first test missed →</a>' : "");
+  $("pulse").innerHTML = '<a href="#timeline">● Watching a repository on its own: ' + commits.length + (commits.length === 1 ? " commit checked, " : " commits checked, ") + flagged + " flagged ↓</a>";
   $("watching").innerHTML = "A schedule wakes it, it reads new commits in " + (repo ? '<a href="https://github.com/' + esc(repo) + '">' + esc(repo) + "</a>" : "the repository") + ", and comments on the commit. " + (owner() ? "Your" : "My") + " saved calls run as tests, then Claude takes a second look; an alarm it cannot show with moves on a sealed Sprite is marked suspected. It runs after a push: it warns, it does not block a merge. The entries of 30 December I started by hand." + (owner() ? "" : " What it wrote under each commit, it wrote to me.");
   $("entries").innerHTML = entries.map(e => {
     const live = e.kind !== "vote" && cases.find(x => x.id === e.sha && x.questions.length);
-    const said = e.said.map(t => "<div>" + esc(t.replace(/\*\*/g, "").replace(/\n+https?:\S+$/, "")).replace(/\n+/g, "<br>") + "</div>").join("");
+    const said = e.said.map(t => "<div>" + esc(t.replace(/\*\*/g, "").replace(/\n+https?:\S+$/, "")).replace(/\n+/g, "<br>") + "</div>").join("")
+      .replace(e.correction ? "This breaks a written rule:" : /$^/, "<s>This breaks a written rule:</s>") + (e.correction ? '<div class="fix">' + esc(e.correction) + "</div>" : "");
     return '<div class="commit"><div><code>' + (e.kind === "vote" ? (owner() ? "your vote" : "my vote") : esc(e.sha)) + "</code> " + esc(e.title) + '<br><span class="' + (e.kind === "regression" ? "fail" : "story") + '">' + headline[e.kind] + "</span>" +
       '</div><span class="story">' + new Date(e.at * 1000).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) + '</span><div style="grid-column:1/-1">' + (said || "Nothing to ask.") + '<div class="used">' + (e.used || []).map(esc).join(" → ") + "</div>" +
       (/^https:\/\/github\.com\//.test(e.url || "") ? '<a href="' + esc(e.url) + '">The comment on GitHub</a> ' : "") + (live ? '<a href="?case=' + esc(e.sha) + '">Run this decision yourself</a> ' : "") +
@@ -341,7 +431,7 @@ function open(id) {
     seen++;  // drop any answer still on its way from the previous example
     $("question").textContent = "Nothing to ask you about this one.";
     $("worlds").innerHTML = $("controls").innerHTML = $("calls").innerHTML = $("story").textContent = "";
-    $("call").hidden = true;
+    $("call").hidden = $("history").hidden = true;
     $("proof").innerHTML = "<p><b>Written rules:</b></p><pre>" + esc(c.rules) + "</pre>" +
       (c.discarded.length ? "<ul>" + c.discarded.map(d => "<li>" + esc(d.question) + " <i>(" + esc(d.why) + ")</i></li>").join("") + "</ul>" : "");
     return say("same", "It stayed quiet: it found no open choice it could show you.");

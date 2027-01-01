@@ -369,6 +369,20 @@ def make_test(name, decision, trace, chosen, reorderings=(), others=(), busy=())
     return "\n".join(lines) + "\n"
 
 
+def broken_moves(failures, moves):
+    """The moves a failing saved test broke on, so a person can watch them. Its own example first, then the others
+    it tried, which name their moves in the failure; None when it says neither."""
+    found = [f.split(": AssertionError: ", 1) for f in failures]
+    for kind in ("test_kept_", "test_review_"):
+        named = [part for part in found if part[0].startswith(kind) and not re.search(r"_order\d+$", part[0])]
+        for part in sorted(named, key=lambda p: p[0].endswith("_elsewhere")):
+            if not part[0].endswith("_elsewhere"):
+                return moves
+            if len(part) == 2 and part[1].startswith("["):
+                return [list(move) for move in ast.literal_eval(part[1])]
+    return None
+
+
 ANSWER = "the answer to the last move"
 
 
