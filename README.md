@@ -2,6 +2,10 @@
 
 **My coding agent decided who gets the last seat. I never told it how.**
 
+**[Try it live](https://casting-vote-cap3d.sprites.app)** · [full video, 82 s](https://github.com/G26karthik/casting-vote/raw/main/docs/demo.mp4) (5 MB download)
+
+![One vote judges seven commits. Flipping it changes six and finds the one that is wrong either way.](docs/vote.gif)
+
 I asked for freed dinner seats to go to the waitlist. It did that, and the tests passed. But a party of two was first in
 line, one seat came free, and the code quietly gave it to the solo guest behind them. Maybe that's right. It's my
 call, and nobody asked me.
@@ -12,8 +16,6 @@ deciding vote into a test. Every later commit is checked against that test and g
 decision itself.
 
 It runs after a push. It warns; it does not block a merge.
-
-**[Try it live](https://casting-vote-cap3d.sprites.app)** · **[Watch the 80-second demo](docs/demo.mp4)**
 
 ## One minute on the page
 
