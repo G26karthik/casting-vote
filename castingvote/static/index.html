@@ -181,6 +181,7 @@ function cards(pair, names, ran) {
 /* show: how many of the moves have happened */
 async function show(show) {
   const ticket = ++seen;
+  if (standing && standing !== JSON.stringify(moves)) withdraw();  // a vote is about the moves it was cast on
   clearTimeout(pick.timer);  // the visitor ran a move themselves (or this is the timer): no second, automatic run
   if (show === moves.length - 1 && !$("worlds").innerHTML) draw(q.opening, null);  // never a blank first screen
   let reply;
@@ -200,8 +201,7 @@ async function show(show) {
   const {trace, ran} = reply;
   if (ticket !== seen) return;
   if (ran[0].sprite) $("mode").textContent = "The two versions were found earlier. Every move runs both, live, each on its own sealed Fly Sprite.";
-  if (Object.values(voted).some(v => v.moves !== JSON.stringify(moves))) { voted = {}; stamps(); }  // a vote is about the moves it was cast on
-  if (!Object.keys(voted).length) $("verdict").innerHTML = "";
+  if (!standing) $("verdict").innerHTML = "";
   const last = trace[trace.length - 1].worlds;
   draw(last, ran);
   const split = JSON.stringify(last[0]) !== JSON.stringify(last[1]);
@@ -246,6 +246,7 @@ function boxSwitch() {
 
 function pick(i) {
   qi = i; q = c.questions[i]; moves = structuredClone(q.sequence); voted = {};
+  ballot++; standing = null; replies.clear();
   const words = asked();
   boxSwitch();
   $("question").textContent = q.from_message ? "The commit says it will: “" + q.rule + "”. The code does not do that." : q.rule ? "This is already written down, so there is nothing to ask. The code breaks it: “" + q.rule + "”" : words.question;
@@ -277,6 +278,9 @@ function pick(i) {
 const RESULT = {reversed: "does what you turned down", changed: "does neither thing you were shown", error: "your test could not run on it", ok: "keeps your call"};
 const MARK = {ok: "✓", reversed: "✗", changed: "~", error: "!"};
 let voted = {};  // choice -> its result, for the moves on screen: what flipping changes, and what no choice can save
+let ballot = 0, standing = null;  // only the newest click counts; standing: the moves it was made on
+const replies = new Map();  // this question's preview votes, sent once each
+function withdraw() { ballot++; standing = null; voted = {}; $("verdict").innerHTML = ""; stamps(); }
 const key = x => x.sha || x.file.replace(/\.py$/, "");
 const counted = n => n + (c.history.every(x => x.sha) ? " commit" : " staged change") + (n === 1 ? "" : "s");
 const judges = () => !q.from_message && (!c.meta.stamped || c.meta.stamped.includes(qi));  // whether the history is judged here
@@ -310,7 +314,8 @@ function stamps(d, choice) {
       b.setAttribute("aria-label", key(c.history[i]) + ": " + RESULT[x.verdict]);
     };
     b.onclick = () => { const row = document.querySelector('#verdict details[data-i="' + i + '"]'); if (row) { row.open = true; row.scrollIntoView({block: "start", behavior: "smooth"}); } };
-    if (x) still ? paint() : setTimeout(() => { if (voted[choice] === d) paint(); }, 130 * i);
+    const at = ballot;
+    if (x) still ? paint() : setTimeout(() => { if (ballot === at) paint(); }, 130 * i);
   });
   $("either").innerHTML = both.length ? esc(both.map(key).join(", ")) + (both.length === 1 ? " breaks" : " break") + ' it whichever way you vote. <button id="why">Why?</button>' : "";
   if ($("why")) $("why").onclick = () => $("stamps").children[c.history.indexOf(both[0])].click();
@@ -338,28 +343,47 @@ const replied = ([status, value]) => status === "ok" ? (value == null ? "accepte
 const facts = pairs => pairs.map(([k, v]) => k + ": " + (k === "the answer to the last move" ? replied(v) : show_value(v))).join(" · ");
 
 async function choose(choice) {
-  if (choice === "neither") { voted = {}; stamps(); return $("verdict").innerHTML = "<p>Left alone. Nothing is remembered and nothing changes.</p>"; }
-  const asking = q, shown = JSON.stringify(moves);
-  if (choose.busy === asking) return;  // one vote at a time, so the reply shown (and saved) is never an older one
-  choose.busy = asking;
-  const ask = (choice, wait = () => {}) => api("/api/decide", {case:c.id, q:qi, choice, moves: JSON.parse(shown)}, wait);
-  const ready = choose.next?.for === asking && choose.next.key === shown + choice ? choose.next.reply : null;
-  if (c.history.length && judges() && !ready) {
-    $("choices").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.c === choice));
+  if (choose.saving) return;  // an owner's vote is already on its way to being saved: no click can take it back
+  const mine = ++ballot, asking = q, shown = JSON.stringify(moves);
+  const press = () => $("choices").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.c === choice));
+  standing = shown;
+  if (choice === "neither") {
+    voted = {}; stamps(); press();
+    return $("verdict").innerHTML = "<p>Left alone. Nothing is remembered and nothing changes.</p>";
+  }
+  const keeps = !!c.meta.live && owner();  // saved by the server, so always sent, and one at a time
+  const ask = choice => {
+    const key = shown + choice;
+    if (keeps || !replies.has(key)) {
+      const reply = api("/api/decide", {case:c.id, q:qi, choice, moves: JSON.parse(shown)}, () => {});
+      replies.set(key, reply);
+      reply.catch(() => { if (replies.get(key) === reply) replies.delete(key); });
+    }
+    return replies.get(key);
+  };
+  const buttons = [...$("choices").querySelectorAll("button")];
+  if (keeps) { choose.saving = true; buttons.forEach(b => b.disabled = true); }
+  press();
+  const slow = setTimeout(() => {  // an answer already fetched is shown without a flash of this
+    if (mine !== ballot) return;
+    if (!c.history.length || !judges()) return $("verdict").textContent = "Writing the test and running it…";
     $("stamps").classList.add("busy");
     $("histline").innerHTML = "<span>Writing your test and running it on " + counted(c.history.length) + "…</span>";
+  }, 80);
+  let d;
+  try { d = await ask(choice); }
+  catch (e) { if (mine !== ballot) return; withdraw(); throw e; }
+  finally {
+    clearTimeout(slow);
+    if (keeps) { choose.saving = false; buttons.forEach(b => b.disabled = false); }
   }
-  const d = await Promise.resolve(ready).then(early => early || ask(choice, () => $("verdict").textContent = "Writing the test and running it…"))
-    .finally(() => { if (choose.busy === asking) choose.busy = null; });
+  if (mine !== ballot || JSON.stringify(moves) !== shown) return;  // a newer click, question or move
   if (!judges()) d.later = [];
-  if (q !== asking || JSON.stringify(moves) !== shown) return;  // the visitor has moved on
   d.moves = shown;
-  if (Object.values(voted).some(other => other.moves !== shown)) voted = {};  // a different example is a different test
   voted[choice] = d;
   stamps(d, choice);
   const opposite = choice === "built" ? "rival" : "built";
-  if (c.history.length && !d.live && !q.rule && !voted[opposite])
-    choose.next = {for: asking, key: shown + opposite, reply: ask(opposite).catch(() => null)};
+  if (c.history.length && !d.live && !q.rule && !voted[opposite]) ask(opposite).catch(() => {});  // ready before the flip
   requestAnimationFrame(() => (d.later.length ? $("history") : $("verdict")).scrollIntoView({block: d.later.length ? "nearest" : "start", behavior: "smooth"}));
   const mark = f => f.length ? '<span class="fail">✗ fails</span>' : '<span class="pass">✓ passes</span>';
   const status = d.saved ? "Saved as your decision" + (d.filed_in_box ? " and filed in Box." : ".")
@@ -455,7 +479,8 @@ function open(id) {
   $("box").hidden = true;
   if (quiet) {
     clearTimeout(pick.timer);
-    seen++;  // drop any answer still on its way from the previous example
+    seen++; ballot++; standing = null;  // drop any answer still on its way from the previous example
+    $("verdict").innerHTML = "";
     $("question").textContent = "Nothing to ask you about this one.";
     $("worlds").innerHTML = $("controls").innerHTML = $("calls").innerHTML = $("story").textContent = "";
     $("call").hidden = $("history").hidden = $("finding").hidden = true;

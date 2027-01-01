@@ -16,6 +16,7 @@ class Page(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.data, cls.old_data, cls.old_env = Path(tempfile.mkdtemp()), web.DATA, os.environ.get("CV_SHOW_REPO")
+        Page.data = cls.data
         web.DATA, os.environ["CV_SHOW_REPO"] = cls.data, "1"
         shutil.copytree(web.EXAMPLES / "dinner", cls.data / "cases" / "abc1234")
         meta = {"title": "Fill the seats", "hook": "Your agent made a call you did not.", "sub": "Commit abc1234", "live": True}
@@ -140,6 +141,158 @@ class Page(unittest.TestCase):
         self.assertIn("Flip my vote", page.inner_text("#flip"))
         page.click("#findit")
         page.wait_for_selector("#found .moves", timeout=60000)
+
+    def ballot(self, hold=()):
+        """A page ready to vote. Vote requests whose choice is in `hold` wait in the returned list."""
+        page = self.open()
+        page.wait_for_selector("#call:not([hidden])", timeout=60000)
+        page.click("#fire")
+        page.wait_for_selector(".banner.split", timeout=60000)
+        held, wanted = [], list(hold)
+
+        def route(r):
+            choice = r.request.post_data_json["choice"]
+            if choice in wanted:
+                wanted.remove(choice)
+                held.append(r)
+            else:
+                r.continue_()
+
+        if hold:
+            page.route("**/api/decide", route)
+        return page, held
+
+    def release(self, page, held):
+        for r in held:
+            r.continue_()
+        page.wait_for_timeout(4000)  # the reply, and every stamp's staggered paint
+
+    def marks(self, page):
+        return page.eval_on_selector_all(".stamp b", "s => s.map(x => x.textContent).join('')")
+
+    def assert_left_alone(self, page):
+        self.assertEqual(self.marks(page), "???????")
+        self.assertEqual(page.locator(".stamp.ok, .stamp.reversed").count(), 0)
+        self.assertIn("Left alone", page.inner_text("#verdict"))
+        self.assertIn("will judge", page.inner_text("#histline"))
+        self.assertEqual(page.inner_text("#either"), "")
+        self.assertEqual(page.eval_on_selector_all("#choices [aria-pressed=true]", "b => b.map(x => x.dataset.c).join()"), "neither")
+
+    def test_neither_while_a_vote_is_on_its_way_wins(self):
+        page, held = self.ballot(["built"])
+        page.click("[data-c=built]")
+        page.click("[data-c=neither]")
+        self.release(page, held)
+        self.assert_left_alone(page)
+
+    def test_neither_after_a_vote_clears_every_trace_of_it(self):
+        page, _ = self.ballot()
+        page.click("[data-c=built]")
+        page.click("#flip")
+        page.wait_for_selector("#why", timeout=60000)
+        page.click("[data-c=neither]")
+        page.wait_for_timeout(4000)
+        self.assert_left_alone(page)
+        page.click("[data-c=built]")
+        page.wait_for_selector(".stamp.ok >> nth=0", timeout=60000)
+        page.click("[data-c=neither]")  # while the stamps are still being painted one by one
+        page.wait_for_timeout(2000)
+        self.assert_left_alone(page)
+
+    def test_neither_during_a_flip_wins(self):
+        page, held = self.ballot(["rival"])  # the opposite vote is fetched early, so the flip waits on that one
+        page.click("[data-c=built]")
+        page.wait_for_selector("#flip", timeout=60000)
+        page.click("#flip")
+        page.click("[data-c=neither]")
+        self.release(page, held)
+        self.assert_left_alone(page)
+
+    def test_the_last_click_wins(self):
+        page, held = self.ballot(["built"])
+        page.click("[data-c=built]")
+        page.click("[data-c=neither]")
+        page.click("[data-c=rival]")
+        self.release(page, held)
+        self.assertEqual(self.marks(page), "✗✓✗✓✗✓✗")
+        self.assertEqual(page.get_attribute("[data-c=rival]", "aria-pressed"), "true")
+
+    def test_flipping_twice_quickly_ends_on_the_vote_that_is_marked(self):
+        page, _ = self.ballot()
+        page.click("[data-c=built]")
+        page.wait_for_selector("#flip", timeout=60000)
+        page.wait_for_timeout(3000)  # the opposite vote has arrived
+        page.click("#flip")
+        page.click("[data-c=built]")
+        page.wait_for_timeout(4000)
+        self.assertEqual(self.marks(page), "✓✗✓✗✗✗✓")
+        self.assertEqual(page.get_attribute("[data-c=built]", "aria-pressed"), "true")
+
+    def test_a_reply_that_arrives_after_leaving_and_coming_back_is_dropped(self):
+        page, held = self.ballot(["built"])
+        page.click("[data-c=built]")
+        page.click("#calls [data-n='1']")
+        page.click("#calls [data-n='0']")
+        page.wait_for_selector("#call:not([hidden])", timeout=60000)
+        self.release(page, held)
+        self.assertEqual(self.marks(page), "???????")
+        self.assertEqual(page.inner_text("#verdict"), "")
+
+    def test_a_vote_on_its_way_does_not_follow_to_an_example_with_nothing_to_ask(self):
+        page, held = self.ballot(["built"])
+        page.click("[data-c=built]")
+        page.click("#unseen summary")
+        page.click("[data-e=c02]")
+        self.release(page, held)
+        self.assertEqual(page.inner_text("#verdict"), "")
+        self.assertFalse(page.is_visible("#history"))
+
+    def test_other_moves_withdraw_a_vote_that_is_still_on_its_way(self):
+        page, held = self.ballot(["built"])
+        page.click("[data-c=built]")
+        page.click("#controls [data-i='1']")
+        page.wait_for_timeout(3000)
+        self.release(page, held)
+        self.assertEqual(self.marks(page), "???????")
+        self.assertNotIn("Writing your test", page.inner_text("#histline"))
+        self.assertEqual(page.locator("#stamps.busy").count(), 0)
+
+    def test_a_failed_vote_does_not_leave_the_page_waiting(self):
+        page, held = self.ballot(["built"])
+        page.click("[data-c=built]")
+        page.wait_for_timeout(500)
+        held[0].fulfill(status=503, body='{"error": "the replay machines are unavailable right now"}')
+        page.wait_for_timeout(1000)
+        self.assertIn("unavailable", page.inner_text("#verdict"))
+        self.assertNotIn("Writing your test", page.inner_text("#histline"))
+        self.assertEqual(page.locator("#stamps.busy").count(), 0)
+        page.click("[data-c=built]")
+        page.wait_for_selector(".stamp.reversed >> nth=0", timeout=60000)
+
+    def test_an_owner_s_sent_vote_cannot_be_overtaken(self):
+        """It is saved on the server as soon as it arrives, so the page must not pretend a later click undid it."""
+        old = os.environ.get("CV_OWNER_TOKEN")
+        os.environ["CV_OWNER_TOKEN"] = "test-owner"
+        self.addCleanup(lambda: os.environ.pop("CV_OWNER_TOKEN") if old is None else os.environ.__setitem__("CV_OWNER_TOKEN", old))
+        self.addCleanup(shutil.rmtree, self.data / "decisions", True)
+        page = self.browser.new_page()
+        self.addCleanup(page.close)
+        page.add_init_script("localStorage.owner = 'test-owner'")
+        page.goto(self.url + "?case=abc1234")
+        page.wait_for_selector("#call:not([hidden])", timeout=60000)
+        page.click("#fire")
+        page.wait_for_selector(".banner.split", timeout=60000)
+        held = []
+        page.route("**/api/decide", held.append)
+        page.click("[data-c=built]")
+        page.wait_for_timeout(500)
+        self.assertEqual(page.locator("#choices button:disabled").count(), 3)
+        page.click("[data-c=neither]", force=True)
+        page.click("[data-c=rival]", force=True)
+        self.release(page, held)
+        self.assertEqual(len(held), 1)
+        self.assertIn("Saved as your decision", page.inner_text("#verdict"))
+        self.assertEqual(page.locator("#choices button:disabled").count(), 0)
 
     def test_the_split_shows_while_the_machines_are_still_waking(self):
         page = self.browser.new_page()

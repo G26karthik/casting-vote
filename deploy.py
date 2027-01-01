@@ -108,7 +108,8 @@ def main():
     if config.get("show_repo"):  # visitors see the watched repository's timeline, read-only
         env["CV_SHOW_REPO"] = "1"
     serve(CONTROLLER, "castingvote.web", env, run)
-    settings = " ".join(f"{k}={shlex.quote(str(v))}" for k, v in env.items())
+    # the scheduled agent never checks who is asking, so its definition (listed in plain text) leaves the owner token out
+    settings = " ".join(f"{k}={shlex.quote(str(v))}" for k, v in env.items() if k != "CV_OWNER_TOKEN")
     run("automations", "create", CONTROLLER, "watch-repo", "--cron", "*/30 * * * *", "--timezone", "UTC", "--exec",
         "--after", "sleep_if_woken", "--timeout", "10m", "--",
         "/bin/sh", "-c", f"cd {HOME} && env {settings} python3 -m castingvote.agent", check=False)
