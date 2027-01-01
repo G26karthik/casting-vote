@@ -143,6 +143,22 @@ class Page(unittest.TestCase):
         page.wait_for_timeout(500)
         self.assertEqual(self.marks(page), "✗✓✗✓✗✓✗")
 
+    def test_flipping_the_first_vote_keeps_the_second_answer(self):
+        page = self.follow_up("rival", True)
+        page.click("#flip")
+        page.wait_for_selector("#follow .verdict >> text=3 of 7", timeout=60000)
+        page.wait_for_timeout(1500)
+        self.assertEqual(self.marks(page), "✓✗✓✗✗✗✓")
+        self.assertNotIn("changed sides", page.inner_text("#histline"))
+
+    def test_a_row_that_keeps_both_answers_replays_one_of_them(self):
+        page = self.follow_up("rival", True)
+        page.click("#stamps [data-i='4']")
+        page.wait_for_selector("#verdict details[open] .world >> nth=1", timeout=60000)
+        row = page.inner_text("#verdict details[open] .inside")
+        self.assertIn("Cy joins the waitlist", row)
+        self.assertNotIn("party of 2 · Ben joins the waitlist, party of 2", row)  # never an evening they did not see
+
     def test_a_follow_up_reply_never_outlives_its_vote(self):
         page, _ = self.ballot()
         held = []

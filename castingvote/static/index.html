@@ -248,7 +248,7 @@ function boxSwitch() {
 }
 
 function pick(i) {
-  qi = i; q = c.questions[i]; moves = structuredClone(q.sequence); voted = {};
+  qi = i; q = c.questions[i]; moves = structuredClone(q.sequence); voted = {}; later = [];
   ballot++; standing = null; replies.clear();
   $("follow").hidden = true;
   const words = asked();
@@ -288,6 +288,7 @@ const guessed = (d, x) => !q.rule && x.verdict !== "ok" && JSON.stringify(x.got)
 const markOf = (d, x) => guessed(d, x) ? "guess" : x.verdict;
 let voted = {};  // choice -> its result, for the moves it was cast on: what flipping changes
 let said = [];  // what the visitor answered about this example, to hold a written rule against
+let later = [];  // answers to follow-up questions on this decision; they stand when the first vote is flipped
 let ballot = 0, standing = null;  // only the newest click counts; standing: the moves it was made on
 const replies = new Map();  // this question's preview votes, sent once each
 function withdraw() { ballot++; standing = null; voted = {}; $("verdict").innerHTML = ""; $("follow").hidden = true; stamps(); }
@@ -306,7 +307,7 @@ function stamps(d, choice) {
   $("choices").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", !!d && b.dataset.c === choice));
   $("stamps").classList.remove("busy");
   const other = d && voted[choice === "built" ? "rival" : "built"];
-  const swapped = other ? results.filter((x, i) => { const y = other.later.find(y => y.file === x.file); return !y || markOf(other, y) !== marks[i]; }).length : 0;
+  const swapped = other && !later.length ? results.filter((x, i) => { const y = other.later.find(y => y.file === x.file); return !y || markOf(other, y) !== marks[i]; }).length : 0;
   const green = d ? results.length && results.every(x => x.passed) : c.meta.green;
   $("histline").innerHTML = !d ? "<span>" + (green ? "All " + counted(c.history.length) + (source ? " from " + source : "") + " pass the tests. " + (q.rule ? "That one sentence judges them anyway." : "Your vote will judge them anyway.")
         : (q.rule ? "That one sentence can judge " : "Your vote will judge ") + counted(c.history.length) + (source ? " from " + source : "") + ".") + "</span>"
@@ -340,8 +341,9 @@ async function followUp(d, choice, more) {
   const mine = ballot, box = $("follow");
   let f;
   try { f = await api("/api/ask", {case:c.id, q:qi, choice, moves: JSON.parse(d.moves), more}, () => {}); }
-  catch (e) { if (mine === ballot) { box.hidden = false; box.textContent = "The follow-up question did not answer: " + e.message + "."; } return; }
+  catch (e) { if (mine === ballot) { $("stamps").classList.remove("busy"); box.hidden = false; box.textContent = "The follow-up question did not answer: " + e.message + "."; } return; }
   if (mine !== ballot) return;
+  $("stamps").classList.remove("busy");
   const words = asked(), sources = f.answered[0].of, picks = [sources[choice === "built" ? 0 : 1], ...more.map(m => m.pick)];
   if (!more.length && !f.next) return;  // every version that agreed with that answer also agrees elsewhere
   const names = s => s.worlds.map((w, k) => s.worlds.length === 2 && s.of[0] !== s.of[1] ? (k === s.of[0] ? words.built : words.rival) : facts(Object.entries(w.state)));
@@ -353,7 +355,7 @@ async function followUp(d, choice, more) {
   if (more.length) {
     const keeps = c.history.filter((x, i) => f.verdicts[i] === "ok"), guess = c.history.filter(x => guessed(d, d.later.find(y => y.file === x.file)));
     const times = more.length === 1 ? "both" : "all " + (more.length + 1);
-    result = "<p class='verdict'>" + (!keeps.length ? "None of these " + counted(c.history.length) + " does " + times + ". All of them pass the tests."
+    result = "<p class='verdict'>" + (!keeps.length ? "None of these " + counted(c.history.length) + " does " + times + "." + (d.later.every(x => x.passed) ? " All of them pass the tests." : "")
         : keeps.length === 1 && guess.includes(keeps[0]) ? "Only " + esc(key(keeps[0])) + " does " + times + ". It is the commit I had doubted on something you never said."
         : keeps.length + " of " + c.history.length + " do " + times + ": " + esc(keeps.map(key).join(", ")) + ".") + "</p>" +
       "<p>Your test now holds your " + (more.length + 1) + " answers and nothing I assumed. It just ran on every commit" + (f.ran.sprite ? " on Sprite " + esc(f.ran.sprite) : "") + " (" + (f.ran.ms / 1000).toFixed(1) + " s).</p>" +
@@ -362,29 +364,34 @@ async function followUp(d, choice, more) {
     [...$("stamps").children].forEach((b, i) => stamp(b, i, f.verdicts[i]));
     $("histline").querySelector("span").textContent = keeps.length + " of " + counted(c.history.length) + " keep " + times + " answers.";
     $("verdict").querySelectorAll("details[data-i]").forEach(row => {
-      const i = +row.dataset.i, v = f.verdicts[i], n = f.answered.findIndex((s, k) => s.of[i + 2] !== picks[k]);
+      const i = +row.dataset.i, v = f.verdicts[i], failed = f.answered.findIndex((s, k) => s.of[i + 2] !== picks[k]);
+      const n = failed < 0 ? f.answered.length - 1 : failed;  // a row that keeps every answer replays the last one
       row.className = "result " + v; row.open = false; row.dataset.seen = ""; row.querySelector(".inside").innerHTML = "";
       row.querySelector("summary").firstChild.textContent = MARK[v] + " ";
       row.querySelector("summary b").textContent = RESULT[v];
-      row.answer = n > 0 ? {moves: f.answered[n].moves, v: f.answered[n].of[0] === picks[n] ? "built" : "rival"} : null;
+      row.answer = {moves: f.answered[n].moves, v: f.answered[n].of[0] === picks[n] ? "built" : "rival"};
     });
     if ($("first")) {  // what follows the rows describes the first test, which the answers have replaced
       $("first").hidden = true;
       $("verdict").querySelector("h2") && ($("verdict").querySelector("h2").textContent = "Each commit, judged by your answers");
       $("verdict").querySelector(".story") && ($("verdict").querySelector(".story").textContent = "The test of your " + (more.length + 1) + " answers ran on every one just now. " + (c.meta.repo ? "I staged these commits. " : "") + "Open a line to watch what it does.");
     }
+    for (const v of Object.values(voted)) v.followed = true;
     said = f.answered.map((s, n) => ({moves: s.moves, state: s.worlds[picks[n]].state, words: names(s)[picks[n]]}));
   }
   box.hidden = false;
   if (!more.length) requestAnimationFrame(() => box.scrollIntoView({block: "nearest", behavior: "smooth"}));
   box.innerHTML = (more.length ? "" : "<h3>That was one evening. What about this one?</h3>") +
     situations.map(question).join("") + result +
-    (more.length ? "" : "<p class='small'>Plain code just found this by trying " + f.tried + " evenings" + (f.ran.sprite ? " on sealed Sprite " + esc(f.ran.sprite) : "") + ": the closest one to yours where commits that agreed with you stop agreeing.</p>");
+    (more.length ? "" : "<p class='small'>Plain code just found this by trying " + f.tried + " evenings" + (f.ran.sprite ? " on sealed Sprite " + esc(f.ran.sprite) : "") + ": the closest one to yours where commits that behaved alike until now part ways.</p>");
   box.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => {
     const n = +b.dataset.n;
     ballot++;  // a newer answer: anything still on its way is about the older one
     b.parentElement.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
-    followUp(d, choice, [...more.slice(0, n), {moves: situations[n].moves, pick: +b.dataset.pick}]);
+    later = [...more.slice(0, n), {moves: situations[n].moves, pick: +b.dataset.pick}];
+    $("stamps").classList.add("busy");
+    $("histline").querySelector("span").textContent = "Writing a test of your answers and running it on " + counted(c.history.length) + "…";
+    followUp(d, choice, later);
   });
 }
 
@@ -397,7 +404,7 @@ async function conflict() {
     const rule = trace[trace.length - 1].worlds[1].state;
     if (Object.entries(s.state).some(([k, v]) => JSON.stringify(rule[k]) !== JSON.stringify(v))) {
       $("follow").hidden = false;
-      return $("follow").innerHTML = "<h3>Your Box file and your answer disagree.</h3><p>After <b>" + esc(s.moves.map(label).join(" · ")) + "</b> you said “" + esc(s.words) + "”. The rule in the file does not allow that. One of them is out of date, and only you know which.</p>";
+      return $("follow").innerHTML = "<h3>This Box file and your answer disagree.</h3><p>After <b>" + esc(s.moves.map(label).join(" · ")) + "</b> you said “" + esc(s.words) + "”. The rule in the file does not allow that. One of them is out of date, and only you know which.</p>";
     }
   }
 }
@@ -406,16 +413,16 @@ async function conflict() {
 async function evidence(row, d, choice) {
   const i = +row.dataset.i, x = d.later[i], box = row.querySelector(".inside"), words = asked();
   const names = {built: words.built, rival: words.rival};
-  const views = [row.answer?.v || choice];
+  const views = [row.answer?.v || choice], guess = !row.answer && markOf(d, x) === "guess";
   box.innerHTML = (x.note ? "<p><b>" + esc(x.note) + "</b></p>" : "") + views.map(v => "<div></div>").join("") +
     "<details><summary>What this commit changed</summary><pre>" + esc(x.diff) + "</pre></details>" +
     (x.sha && c.meta.repo ? '<a href="https://github.com/' + esc(c.meta.repo) + "/commit/" + esc(x.sha) + '">The commit on GitHub</a>' : "");
   await Promise.all(views.map(async (v, n) => {
     const at = box.children[(x.note ? 1 : 0) + n], moves = row.answer?.moves || x.moves || JSON.parse(d.moves);
-    at.innerHTML = "<p>" + esc(moves.map(label).join(" · ")) + '</p><p class="story">Running both…</p>';
+    at.innerHTML = (guess ? "<p><b>You were not asked about this one.</b> I applied your answer to it.</p>" : "") + "<p>" + esc(moves.map(label).join(" · ")) + '</p><p class="story">Running both…</p>';
     try {
       const {trace, ran} = await api("/api/run", {case:c.id, q:qi, against: x.sha || x.file, choice: v, moves}, () => {});
-      at.querySelector(".story").outerHTML = '<div class="worlds">' + cards(trace[trace.length - 1].worlds, [["What you voted for", names[v]], [x.sha ? "Commit " + x.sha : "The later change", x.commit]], ran) + "</div>";
+      at.querySelector(".story").outerHTML = '<div class="worlds">' + cards(trace[trace.length - 1].worlds, [[guess ? "What I guessed you meant" : "What you voted for", names[v]], [x.sha ? "Commit " + x.sha : "The later change", x.commit]], ran) + "</div>";
     } catch (e) { at.querySelector(".story").textContent = "The live replay did not answer: " + e.message + ". Close and open this row to try again."; row.dataset.seen = ""; }
   }));
 }
@@ -428,8 +435,9 @@ async function choose(choice) {
   const press = () => $("choices").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.c === choice));
   standing = shown;
   $("follow").hidden = true;
+  $("stamps").classList.remove("busy");
   if (choice === "neither") {
-    voted = {}; said = []; stamps(); press();
+    voted = {}; said = []; later = []; stamps(); press();
     return $("verdict").innerHTML = "<p>Left alone. Nothing is remembered and nothing changes.</p>";
   }
   const keeps = !!c.meta.live && owner();  // saved by the server, so always sent, and one at a time
@@ -466,7 +474,8 @@ async function choose(choice) {
   if (!q.rule) {
     const state = Object.fromEntries(d.kept.filter(([k]) => k !== "the answer to the last move"));
     said = [{moves: JSON.parse(shown), state, words: asked()[choice]}];
-    if (d.later.length && !(d.live && owner())) followUp(d, choice, []);
+    // asked only where the question is worded for it: raw state labels would not read as a question
+    if (d.later.length && asked().again && !(d.live && owner())) followUp(d, choice, later);
   }
   const opposite = choice === "built" ? "rival" : "built";
   if (c.history.length && !d.live && !q.rule && !voted[opposite]) ask(opposite).catch(() => {});  // ready before the flip
@@ -558,7 +567,7 @@ function open(id) {
   $("play").open = false;
   const quiet = !c.questions.length;
   $("play").hidden = quiet;
-  const more = [["caught", "The commit my first test missed →"], ["replay", "Not only dinners: my own payment planner →"]].filter(([x]) => x !== c.id && cases.some(y => y.id === x));
+  const more = [["caught", "The commit my agent flagged on a guess →"], ["replay", "Not only dinners: my own payment planner →"]].filter(([x]) => x !== c.id && cases.some(y => y.id === x));
   $("next").hidden = !more.length;
   $("next").innerHTML = more.map(([x, text]) => '<button data-go="' + x + '">' + text + "</button>").join("");
   $("next").querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go));

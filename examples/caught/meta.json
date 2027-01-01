@@ -1,9 +1,14 @@
 {
- "title": "The commit my first test missed",
- "hook": "My test passed. My decision was broken anyway.",
- "sub": "The agent's own catch, on my demo repository where I stage the commits. I had voted to hold seats for the first party in line. Commit 2f005ae kept the test saved at that vote green; the second look flagged it. A test made from the same vote today does catch it.",
+ "title": "The commit my agent flagged on a guess",
+ "hook": "My test passed. My agent flagged it anyway.",
+ "sub": "On my demo repository, where I stage the commits. I had voted on one case: hold the seat for the first party. Commit 2f005ae passes that case. The agent's second look applied my vote to a case I was never asked about. Whether it was right depends on what I meant, and the dinner page now asks.",
  "mine": "Before commit 2f005ae",
  "theirs": "After commit 2f005ae",
+ "ask": {
+  "0": {
+   "rival": "Cy jumps ahead of Ben. My one vote never covered this case."
+  }
+ },
  "caught": true,
  "labels": {
   "join": "{name} joins the waitlist, party of {size}",

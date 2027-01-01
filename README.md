@@ -4,7 +4,7 @@
 
 **[Try it live](https://casting-vote-cap3d.sprites.app)** · [full video, 82 s](https://github.com/G26karthik/casting-vote/raw/main/docs/demo.mp4) (5 MB download)
 
-![One vote judges seven commits. Flipping it changes six and finds the one that is wrong either way.](docs/vote.gif)
+![Two answers judge seven commits.](docs/vote.gif)
 
 I asked for freed dinner seats to go to the waitlist. It did that, and the tests passed. But a party of two was first in
 line, one seat came free, and the code quietly gave it to the solo guest behind them. Maybe that's right. It's my
@@ -21,16 +21,21 @@ It runs after a push. It warns; it does not block a merge.
 
 1. **Vote.** One seat frees up while a party of two is first in line. Give it to the solo guest, or hold it?
 2. **Watch seven commits get judged.** They are from my demo repository (I stage them), and all seven pass its tests.
-   Your vote writes a test, and the test runs on every one: four break your decision.
-3. **Flip your vote.** Six of the seven change sides.
-4. **One is wrong either way.** `2f005ae` holds seats for the first party in line, but only until someone has been
-   seated. Open it to see each reason run, side by side.
+3. **Answer the follow-up.** One answer is one evening, not a rule. So it searches for the closest evening to yours
+   where commits that behaved alike until now part ways (here: somebody has already been seated) and asks about that.
+   Your two answers become a test of those two cases and nothing else, and it runs on all seven.
+4. **The four endings.** Hold both times: three commits keep it. Give Ben the seat both times: three others. Hold,
+   then give: only `2f005ae` does both. Give, then hold: none of the seven does.
 5. **Watch it find the difference.** Claude's other version is recorded; the search that proves the two versions differ
    runs again in front of you on a sealed Sprite.
 
-Steps 2 to 4 are today's test writer replayed over that history; `tests/test_history.py` pins every verdict. It is not
-what the agent said at the time: after my real vote, `2f005ae` kept the test saved then green, and the agent's second
-look is what flagged it. The page shows that under "The commit my first test missed".
+**Why the second question exists.** My one vote was "hold". The agent wrote it down as a general rule, and later
+flagged `2f005ae`, which holds the seat in the case I was asked about and gives it away in one I never was. The tool
+built to catch unasked decisions had made one. The test it writes from a single vote still guesses about other cases;
+the page now marks where a verdict rests on that guess, and the agent's commit comment says so too.
+
+Steps 2 to 4 are today's code replayed over that history (`tests/test_followup.py` pins the four endings). The page
+shows what happened at the time under "The commit my agent flagged on a guess".
 
 ## What it does on its own
 
@@ -45,7 +50,8 @@ On a schedule, on a Fly Sprite:
 7. On every later commit, runs that test, and asks Claude to judge the commit against each decision. When Claude
    says a decision no longer holds and gives the moves to show it, a sealed Sprite tries to reproduce them.
 
-A saved test speaks only about what the two readings disagreed on. The second look covers the decision as worded.
+A saved test speaks only about what the two readings disagreed on, and assumes the answer holds in other cases where
+they do (the comment says when a flag rests on that). The second look covers the decision as worded.
 Together they answer a later commit in one of three ways:
 
 | The later commit | It says |
@@ -127,6 +133,10 @@ To make new ones you need a model: by default the Claude Code CLI, or set `CV_LL
 7. **Look again.** For each later commit the model reads the code before and after and your decisions. A claim of
    "reversed" or "something else" comes with moves. Plain code runs them on the code before and after, and the comment
    lists them only when the two behave differently there; otherwise it says "suspected".
+
+8. **Ask instead of assuming (on the page).** After a vote, plain code searches for the closest unanswered case on
+   which versions that behaved alike so far differ, and writes a test of only the answered cases. The agent on the
+   repository does not do this step yet.
 
 New questions come from running code. The second look is a model's judgement: reproducing its moves shows that
 behaviour changed, not that the judgement about your decision is right.
