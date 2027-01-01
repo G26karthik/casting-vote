@@ -13,7 +13,7 @@ decision itself.
 
 It runs after a push. It warns; it does not block a merge.
 
-<!-- DEMO: public URL and video go here at submission -->
+**[Try it live](https://casting-vote-cap3d.sprites.app)** · **[Watch the 80-second demo](docs/demo.mp4)**
 
 ## One minute on the page
 
