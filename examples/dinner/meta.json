@@ -11,6 +11,7 @@
    "question": "Ana is first in line and needs two seats. One seat frees up. Does Ben get it?",
    "built": "Give Ben the seat",
    "rival": "Hold it for Ana’s party",
+   "again": "Does Ben get it this time?",
    "headline": "The two versions disagree: one gives Ben the seat, the other leaves it empty for Ana."
   }
  },

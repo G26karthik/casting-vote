@@ -92,7 +92,7 @@ class Page(unittest.TestCase):
             box = page.locator("#choices button >> nth=0").bounding_box()
             self.assertLessEqual(box["y"] + box["height"], height, width)
 
-    def test_one_vote_stamps_every_commit_and_flipping_finds_the_one_wrong_either_way(self):
+    def test_one_vote_stamps_every_commit_and_says_which_one_it_had_to_guess_about(self):
         page = self.open()
         marks = lambda: page.eval_on_selector_all(".stamp b", "s => s.map(x => x.textContent).join('')")
         page.wait_for_selector("#call:not([hidden])", timeout=60000)
@@ -103,13 +103,61 @@ class Page(unittest.TestCase):
         self.assertEqual(marks(), "✓✗✓✗✗✗✓")
         self.assertEqual(page.get_attribute("[data-c=built]", "aria-pressed"), "true")
         page.click("#flip")
-        page.wait_for_selector("#why", timeout=60000)
+        page.wait_for_selector(".stamp.guess", timeout=60000)
         page.wait_for_timeout(1500)
-        self.assertEqual(marks(), "✗✓✗✓✗✓✗")
-        self.assertIn("6 of 7 just changed sides", page.inner_text("#histline"))
-        self.assertIn("2f005ae breaks it whichever way you vote", page.inner_text("#either"))
-        page.click("#why")
-        page.wait_for_selector("#verdict details[open] .world >> nth=3", timeout=60000)  # both reasons, both run
+        self.assertEqual(marks(), "✗✓✗✓?✓✗")
+        self.assertIn("7 of 7 just changed sides", page.inner_text("#histline"))
+        self.assertIn("2f005ae does what you said, but not what I guessed you meant", page.inner_text("#histline"))
+        page.click("#stamps [data-i='4']")
+        page.wait_for_selector("#verdict details[open] .world >> nth=1", timeout=60000)  # the guess, run
+
+    def follow_up(self, choice, ben):
+        """Vote, then answer the follow-up question; returns the page."""
+        page, _ = self.ballot()
+        page.click(f"[data-c={choice}]")
+        page.wait_for_selector("#follow [data-pick]", timeout=60000)
+        self.assertIn("Cy joins the waitlist", page.inner_text("#follow"))
+        page.click("#follow [data-pick] >> text=" + ("Give Ben the seat" if ben else "Hold it for"))
+        page.wait_for_selector("#follow .verdict", timeout=60000)
+        page.wait_for_timeout(1500)
+        return page
+
+    def test_two_answers_have_four_different_endings(self):
+        for choice, ben, marks, words in (
+                ("rival", True, "✗✗✗✗✓✗✗", "Only 2f005ae does both"),
+                ("rival", False, "✗✓✗✓✗✓✗", "3 of 7 do both"),
+                ("built", True, "✓✗✓✗✗✗✓", "3 of 7 do both"),
+                ("built", False, "✗✗✗✗✗✗✗", "None of these 7 commits does both")):
+            page = self.follow_up(choice, ben)
+            self.assertEqual(self.marks(page), marks, (choice, ben))
+            self.assertIn(words, page.inner_text("#follow"), (choice, ben))
+            self.assertEqual(page.locator("#verdict .result.ok").count(), marks.count("✓"))
+
+    def test_the_second_answer_can_be_changed_and_a_row_replays_the_evening_it_failed_on(self):
+        page = self.follow_up("rival", True)
+        page.click("#stamps [data-i='1']")  # 81ed765: kept the first answer, breaks the second
+        page.wait_for_selector("#verdict details[open] .world >> nth=1", timeout=60000)
+        self.assertIn("Cy joins", page.inner_text("#verdict details[open] .inside"))
+        page.click("#follow [data-pick] >> text=Hold it for")
+        page.wait_for_selector("#follow .verdict >> text=3 of 7", timeout=60000)
+        page.wait_for_timeout(500)
+        self.assertEqual(self.marks(page), "✗✓✗✓✗✓✗")
+
+    def test_a_follow_up_reply_never_outlives_its_vote(self):
+        page, _ = self.ballot()
+        held = []
+        page.route("**/api/ask", held.append)
+        page.click("[data-c=built]")
+        page.wait_for_timeout(2000)
+        page.click("[data-c=neither]")
+        self.release(page, held)
+        self.assert_left_alone(page)
+
+    def test_a_written_rule_that_contradicts_an_answer_is_pointed_out(self):
+        page = self.follow_up("rival", True)
+        page.click("#box button >> nth=1")
+        page.wait_for_selector("#follow h3 >> text=disagree", timeout=60000)
+        self.assertIn("Give Ben the seat", page.inner_text("#follow"))
 
     def test_a_visitor_can_vote_before_the_reveal_and_the_reveal_does_not_wipe_it(self):
         page = self.browser.new_page()
@@ -127,9 +175,10 @@ class Page(unittest.TestCase):
         self.assertEqual(page.locator("#verdict .result").count(), 7)
         self.assertNotIn("?", page.inner_text("#stamps"))
         page.unroute("**/api/run")
-        page.click("#controls [data-i='1']")  # other moves: the old stamps would no longer be about what is shown
+        page.click("#controls [data-i='1']")  # playing with other moves keeps the finished vote
         page.wait_for_timeout(3000)
-        self.assertEqual(page.inner_text("#stamps").count("?"), 7)
+        self.assertNotIn("?", page.inner_text("#stamps"))
+        self.assertEqual(page.locator("#verdict .result").count(), 7)
 
     def test_the_timeline_and_the_vote_say_only_what_happened(self):
         page = self.open()
@@ -175,7 +224,7 @@ class Page(unittest.TestCase):
         self.assertEqual(page.locator(".stamp.ok, .stamp.reversed").count(), 0)
         self.assertIn("Left alone", page.inner_text("#verdict"))
         self.assertIn("will judge", page.inner_text("#histline"))
-        self.assertEqual(page.inner_text("#either"), "")
+        self.assertFalse(page.is_visible("#follow"))
         self.assertEqual(page.eval_on_selector_all("#choices [aria-pressed=true]", "b => b.map(x => x.dataset.c).join()"), "neither")
 
     def test_neither_while_a_vote_is_on_its_way_wins(self):
@@ -189,7 +238,7 @@ class Page(unittest.TestCase):
         page, _ = self.ballot()
         page.click("[data-c=built]")
         page.click("#flip")
-        page.wait_for_selector("#why", timeout=60000)
+        page.wait_for_selector("#follow [data-pick]", timeout=60000)
         page.click("[data-c=neither]")
         page.wait_for_timeout(4000)
         self.assert_left_alone(page)
@@ -214,7 +263,7 @@ class Page(unittest.TestCase):
         page.click("[data-c=neither]")
         page.click("[data-c=rival]")
         self.release(page, held)
-        self.assertEqual(self.marks(page), "✗✓✗✓✗✓✗")
+        self.assertEqual(self.marks(page), "✗✓✗✓?✓✗")
         self.assertEqual(page.get_attribute("[data-c=rival]", "aria-pressed"), "true")
 
     def test_flipping_twice_quickly_ends_on_the_vote_that_is_marked(self):

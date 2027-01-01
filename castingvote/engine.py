@@ -221,6 +221,57 @@ def elsewhere(a, b, sequence, limit=6, max_states=300, max_found=30):  # 10x lar
     return minimal, pick(unique(busy, [sequence, *minimal]), set().union(*map(tokens, [sequence, *minimal])))
 
 
+def outcome(mod, sequence):
+    """What a person sees after the last of these moves."""
+    db = connect()
+    mod.setup(db)
+    status, value = "ok", None
+    for action, params in sequence:
+        status, value = apply(mod, db, action, params)
+    return {"status": status, "value": value, "state": jsonable(mod.observe(db))}
+
+
+def next_question(mods, base, asked, max_len=None):
+    """One answer is about one situation. Find the closest other one, something happening first and then the same
+    moves again, where versions that behaved alike in every answered situation (asked) part ways. Closest means fewest
+    moves in front, and new names before ones already in the question. Returns (moves or None, situations tried)."""
+    def seen(mod, sequence):
+        return json.dumps(outcome(mod, sequence), sort_keys=True)
+
+    alike = {}
+    for mod in mods:
+        alike.setdefault(tuple(seen(mod, s) for s in asked), []).append(mod)
+    groups = [group for group in alike.values() if len(group) > 1]
+    if not groups:
+        return None, 0
+    used = {v for _, params in base for v in params.values() if isinstance(v, str)}
+    all_moves, tried = list(moves(mods[0].ACTIONS)), 0
+    max_len = max_len or (3 if len(asked) == 1 else 2)  # after an answer the visitor is waiting on screen
+    for n in range(1, max_len + 1):
+        for first in sorted(itertools.product(all_moves, repeat=n),
+                            key=lambda p: sum(v in used for _, params in p for v in params.values())):
+            sequence = [*(list(m) for m in first), *base]
+            tried += 1
+            if any(len({seen(mod, sequence) for mod in group}) > 1 for group in groups):
+                return sequence, tried
+    return None, tried
+
+
+def said_test(answers, harness=""):
+    """A test of exactly what the owner answered, and of nothing they were not asked. answers: (moves, keys, values),
+    one per situation."""
+    lines = ["def look(moves, keys):",
+             "    db, answer = fresh(), None",
+             "    for action, params in moves:",
+             "        answer = step(db, action, **params)",
+             "    now = seen(db)",
+             f"    return {{k: answer if k == {ANSWER!r} else now.get(k) for k in keys}}"]
+    for n, (moved, keys, values) in enumerate(answers, 1):
+        lines += ["", "", f"def test_kept_you_said_{n}():",
+                  f"    assert look({[(a, p) for a, p in moved]!r}, {keys!r}) == {values!r}"]
+    return test_file("\n".join(lines) + "\n", harness)
+
+
 def run_tests(app_mod, test_src):
     """Run plain test_* functions with `import app` bound to app_mod. Returns failures, one "name: Type: message" each.
     A suite that runs nothing is a failure: it shows nothing about either version."""

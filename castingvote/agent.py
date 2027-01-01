@@ -85,7 +85,8 @@ def review(commit, config, last_try=False):
         return {"sha": sha, "kind": "unsupported", "questions": 0, "broken": 0, "retry": False}
 
     # calls already made come first: an outage at Box never delays them
-    outcomes = {name: engine.verdict(sandbox.call("tests", {"src": app, "test": test})) for name, test in promises.items()}
+    failed = {name: sandbox.call("tests", {"src": app, "test": test}) for name, test in promises.items()}
+    outcomes = {name: engine.verdict(failures) for name, failures in failed.items()}
     before = connectors.file_at(config["service"], parent) if parent else ""
     looked, unlooked = {}, False
     if promises and before and before != app:
@@ -108,6 +109,9 @@ def review(commit, config, last_try=False):
         elif look and outcome == "changed":  # a fixed example moved for a reason that is not this call
             said.append("A saved example changed, but the second look found this call still holds: " + line)
             continue
+        if outcome == "reversed" and engine.weight(failed[name]) != 2:  # the example the owner judged still holds
+            line += ("\n  On the example you voted on, this change still does what you chose. The difference is elsewhere: "
+                     "applying your answer there is my reading, not something you said.")
         if outcome in calls:
             calls[outcome].append(line)
     for kind, lines in calls.items():

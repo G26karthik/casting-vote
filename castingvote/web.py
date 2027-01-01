@@ -300,6 +300,45 @@ def decide(body, owner):
             "ran": {"sprite": sandbox.sprite("a"), "ms": round((time.perf_counter() - started) * 1000)}}
 
 
+MAX_ANSWERS = 5
+
+
+def follow(body, owner):
+    """After a vote: the next situation the owner has not been asked about, and every commit judged by a test of
+    exactly the answers so far. Nothing is saved."""
+    started = time.perf_counter()
+    c, question, built_src, moves = lookup(body, owner)
+    chosen = {"built": 0, "rival": 1}[body["choice"]]
+    more = body.get("more", [])
+    if not isinstance(more, list) or len(more) >= MAX_ANSWERS:
+        raise ValueError("too many answers")
+    asked = [moves, *(checked_moves(actions(c), x["moves"]) for x in more)]
+    if len(moves) > 10 or any(len(m) > len(moves) + 3 for m in asked):  # the search replays them hundreds of times
+        raise ValueError("too many moves to ask about")
+    sources = [built_src, question["rival_src"], *(src for _, src in history(c))]
+    found = sandbox.call("ask", {"sources": sources, "base": moves, "asked": asked})
+    first = found["answered"][0]
+    picks = [first["of"][chosen], *(x["pick"] for x in more)]
+    answers = []
+    for n, (situation, pick) in enumerate(zip(found["answered"], picks)):
+        worlds = situation["worlds"]
+        if type(pick) is not int or not 0 <= pick < len(worlds):
+            raise ValueError("not one of the answers")
+        # the first answer speaks only about what the two readings disagreed on; a later one about every difference
+        between = [worlds[first["of"][0]], worlds[first["of"][1]]] if n == 0 else worlds
+        keys = sorted({k for a in between for b in between for k in engine.scope([{"worlds": [a, b]}])})
+        if not keys:
+            raise ValueError("every version does the same here, so there is nothing to answer")
+        values = {k: [worlds[pick]["status"], worlds[pick]["value"]] if k == engine.ANSWER else
+                  worlds[pick]["state"].get(k) for k in keys}
+        answers.append((situation["moves"], keys, values))
+    code = engine.said_test(answers, c["recorded"].get("harness", ""))
+    failed = sandbox.call_many([["tests", {"src": src, "test": code}] for src in sources[2:]])
+    return {"test": code, "verdicts": [engine.verdict(f) for f in failed], "next": found["next"], "answered": found["answered"],
+            "tried": found["tried"],
+            "ran": {"sprite": sandbox.sprite("a"), "ms": round((time.perf_counter() - started) * 1000)}}
+
+
 def judged(jobs, sources, code, moves):
     """Run the jobs, then the new test and the example moves on each later version, in one trip. A version that will
     not even load must not take the vote down with it: then each is asked for alone."""
@@ -381,7 +420,8 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= MAX_BODY:
                 return self.send(413, {"error": "request too large"})
             body = json.loads(self.rfile.read(length))
-            handler = {"/api/run": run, "/api/decide": decide, "/api/find": find}.get(self.path)
+            handler = {"/api/run": run, "/api/decide": decide, "/api/find": find,
+                       "/api/ask": follow}.get(self.path)
             if not handler:
                 return self.send(404, {"error": "not found"})
             if not busy.acquire(timeout=15):

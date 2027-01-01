@@ -241,6 +241,15 @@ class SecondLookInTheAgent(Watched):
         self.run_with([{"test_a.py": {"verdict": "reversed", "moves": QUESTIONS[0]["sequence"], "now": "Ben is seated."}}])
         self.assertIn("brings back", self.posted[0])
         self.assertIn("join(name='Ana', size=2)", self.posted[0])
+        self.assertNotIn("my reading", self.posted[0])  # this one breaks the very example that was voted on
+
+    def test_a_break_only_outside_what_you_answered_says_so(self):
+        code = web.decide({"case": "dinner", "q": 0, "choice": "rival"}, owner=False)["test"]
+        (web.DATA / "decisions" / "test_a.py").write_text(code, encoding="utf-8")
+        self.files["app.py"] = (DINNER / "history/2f005ae.py").read_text(encoding="utf-8")  # holds the seat you voted on
+        self.run_with([{}])
+        self.assertIn("brings back", self.posted[0])
+        self.assertIn("my reading", self.posted[0])
 
     def test_a_broken_call_is_the_only_interruption(self):
         self.run_with([{"test_a.py": {"verdict": "reversed", "moves": QUESTIONS[0]["sequence"], "now": "Ben is seated."}}])

@@ -58,12 +58,29 @@ def op_prove(p):
     return {"sequence": sequence, "bounds": bounds, "trace": engine.replay((built, rival), sequence)}
 
 
+def op_ask(p):
+    """The next situation worth asking about, and what every version does in it and in the ones already answered."""
+    mods = [engine.load(src) for src in p["sources"]]
+
+    def shown(sequence):
+        worlds, of = [], []
+        for mod in mods:
+            world = engine.outcome(mod, sequence)
+            if world not in worlds:
+                worlds.append(world)
+            of.append(worlds.index(world))
+        return {"moves": sequence, "worlds": worlds, "of": of}
+
+    sequence, tried = engine.next_question(mods, p["base"], p["asked"])
+    return {"answered": [shown(s) for s in p["asked"]], "next": shown(sequence) if sequence else None, "tried": tried}
+
+
 def op_batch(p):
     return [OPS[op](payload) for op, payload in p["jobs"] if op != "batch"]
 
 
 OPS = {"actions": op_actions, "world": op_world, "tests": op_tests, "prove": op_prove, "elsewhere": op_elsewhere,
-       "batch": op_batch}
+       "ask": op_ask, "batch": op_batch}
 
 
 def seal():
