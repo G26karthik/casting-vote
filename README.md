@@ -13,12 +13,22 @@ decision itself.
 
 It runs after a push. It warns; it does not block a merge.
 
-One catch on the demo repository, where I stage the commits a coding agent might push: after I voted to hold seats for the first party in line, commit `2f005ae` let a
-smaller party jump the queue while the test saved at that vote stayed green. The second look flagged it. A test made from
-the same vote by today's code does catch it, so this is a gap that was closed, not one the saved tests cannot close. The
-page shows both versions side by side under "The commit my first test missed".
-
 <!-- DEMO: public URL and video go here at submission -->
+
+## One minute on the page
+
+1. **Vote.** One seat frees up while a party of two is first in line. Give it to the solo guest, or hold it?
+2. **Watch seven commits get judged.** They are from my demo repository (I stage them), and all seven pass its tests.
+   Your vote writes a test, and the test runs on every one: four break your decision.
+3. **Flip your vote.** Six of the seven change sides.
+4. **One is wrong either way.** `2f005ae` holds seats for the first party in line, but only until someone has been
+   seated. Open it to see each reason run, side by side.
+5. **Watch it find the difference.** Claude's other version is recorded; the search that proves the two versions differ
+   runs again in front of you on a sealed Sprite.
+
+Steps 2 to 4 are today's test writer replayed over that history; `tests/test_history.py` pins every verdict. It is not
+what the agent said at the time: after my real vote, `2f005ae` kept the test saved then green, and the agent's second
+look is what flagged it. The page shows that under "The commit my first test missed".
 
 ## What it does on its own
 
@@ -29,7 +39,7 @@ On a schedule, on a Fly Sprite:
 3. Asks Claude for the version another sensible owner would have wanted.
 4. Searches, on a sealed Sprite, for moves where the two versions differ, then replays that example on two Sprites.
 5. Comments on the commit: a broken written rule, one question, or nothing.
-6. When I vote, keeps the answer as a test and files a copy in Box.
+6. When I vote, keeps the answer as a test, files a copy in Box, and runs it over the commits it has already checked.
 7. On every later commit, runs that test, and asks Claude to judge the commit against each decision. When Claude
    says a decision no longer holds and gives the moves to show it, a sealed Sprite tries to reproduce them.
 
@@ -55,7 +65,7 @@ My rules and my decisions have to outlive any one commit, and I have to be able 
 
 - **Rules go in.** A policy file in Box is read on every new commit. When it already answers the point, there is no
   question: the commit is reported as breaking my sentence. The page shows two recorded runs of one change, with and
-  without that line.
+  without that line; with it, that one sentence judges the same seven commits.
 - **Decisions come out.** Each vote is a runnable test, filed in Box.
 - **No Box token on the machine.** The Fly connector adds it. The two machines that run code cannot reach Box at all.
 
