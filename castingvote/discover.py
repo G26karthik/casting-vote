@@ -2,7 +2,7 @@
 import time
 from pathlib import Path
 
-from . import harness, sandbox
+from . import engine, harness, sandbox
 from .llm import ask_json
 
 FILES = ("REQUEST.md", "RULES.md", "before.py", "app.py", "test_app.py")
@@ -60,6 +60,20 @@ def documents(case, names):
     return "".join(f"\n===== {n} =====\n{case[n]}" for n in names)
 
 
+def written(v, case):
+    """True when a sentence the documents really contain speaks to the point and one side breaks it."""
+    return bool(quoted(v.get("quote"), case) and v.get("names_the_point")
+                and bool(v.get("built_obeys", True)) != bool(v.get("rival_obeys", True)))
+
+
+def by_rule(case, trace):
+    """What the owner's written rules already say about one difference (built is before a change, rival after it):
+    ("breaks" or "allows", the sentence), or None when they are silent about it."""
+    body = f"\n1. built = before the change; rival = after it\n  {describe(trace)}"
+    v = ask_json(JUDGE + documents(case, FILES[:2]) + "\n===== DIFFERENCES =====" + body)["verdicts"][0]
+    return ("allows" if v.get("rival_obeys", True) else "breaks", v["quote"]) if written(v, case) else None
+
+
 def apply_edits(src, edits):
     for edit in edits:
         if src.count(edit["find"]) != 1:
@@ -74,7 +88,7 @@ def prove(case, decision, adapter="", remembered=()):
         rival_src = apply_edits(case["app.py"], decision["edits"]) + adapter
         proof = sandbox.call("prove", {"app": case["app.py"] + adapter, "rival": rival_src, "test": case["test_app.py"],
                                        # only the judged example counts there, and many saved tests must still fit
-                                       "remembered": [t.split("\n# The same disagreement")[0] for t in remembered]})
+                                       "remembered": [engine.core(t) for t in remembered]})
     except sandbox.Unavailable:
         raise  # our failure, not the rival's: the review must be tried again
     except Exception as e:  # untrusted rival code: any failure discards the candidate, never the run
@@ -196,7 +210,7 @@ def discover(folder, log=lambda message: None, remembered=()):
             built_ok, rival_ok = v.get("built_obeys", True), v.get("rival_obeys", True)
             # Settled only by a sentence the documents really contain, that speaks to the point, and that one side breaks.
             # The proposer's own claim of a broken rule is not enough: it has to pass the same check.
-            if quoted(v.get("quote"), case) and v.get("names_the_point") and bool(built_ok) != bool(rival_ok):
+            if written(v, case):
                 if rival_ok:
                     defects.append(dict(p, rule=v["quote"]))
                 else:

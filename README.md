@@ -32,7 +32,8 @@ It runs after a push. It warns; it does not block a merge.
 **Why the second question exists.** My one vote was "hold". The agent wrote it down as a general rule, and later
 flagged `2f005ae`, which holds the seat in the case I was asked about and gives it away in one I never was. The tool
 built to catch unasked decisions had made one. The test it writes from a single vote still guesses about other cases;
-the page now marks where a verdict rests on that guess, and the agent's commit comment says so too.
+a verdict that rests on that guess is now marked on the page, and the agent on the repository asks
+before it calls it anything.
 
 Steps 2 to 4 are today's code replayed over that history (`tests/test_followup.py` pins the four endings). The page
 shows what happened at the time under "The commit my agent flagged on a guess".
@@ -45,20 +46,26 @@ On a schedule, on a Fly Sprite:
 2. Reads my written house rules from a file in Box.
 3. Asks Claude for the version another sensible owner would have wanted.
 4. Searches, on a sealed Sprite, for moves where the two versions differ, then replays that example on two Sprites.
-5. Comments on the commit: a broken written rule, one question, or nothing.
+5. Comments on the commit: a broken written rule, one question about an open choice, or nothing.
 6. When I vote, keeps the answer as a test, files a copy in Box, and runs it over the commits it has already checked.
 7. On every later commit, runs that test, and asks Claude to judge the commit against each decision. When Claude
    says a decision no longer holds and gives the moves to show it, a sealed Sprite tries to reproduce them.
 
-A saved test speaks only about what the two readings disagreed on, and assumes the answer holds in other cases where
-they do (the comment says when a flag rests on that). The second look covers the decision as worded.
-Together they answer a later commit in one of three ways:
+**What I said and what it guessed are kept apart.** A vote is about one case. The saved test also guesses that I meant
+the same in other cases where the two readings differ, and the second look reads the decision as worded. Neither is
+something I said, so neither is proof.
 
 | The later commit | It says |
 |---|---|
 | keeps what I chose | nothing (also when the saved example moved for an unrelated reason) |
-| brings back what I turned down | **flagged**, with the failing test or moves that make before and after differ on a sealed Sprite |
+| does what I turned down, on a case I answered | **flagged** as a regression |
+| departs only on a case I was never asked about | **asks me** first: before and after, side by side, with a link to answer |
 | does something else on that point, or nothing could be reproduced | **worth a look**, saying which of the two |
+
+My answer joins the test as something I said. "Keep what it did before" makes that commit a regression. "What it does
+now is right" or "either is fine" clears it, and the guesses that commit contradicted are dropped rather than turned
+into answers. It asks only when a commit actually lands on an unasked case, one question per commit, never the same
+one twice, and not at all when my written rules (the ones from before the commit, and the Box file) already answer it.
 
 A failed or unfinished check is reported as that, never as quiet, and is retried up to three times.
 The page shows the history under "What it did on its own".
@@ -71,8 +78,8 @@ commit `e41e073` is stamped 16:00:19 UTC. The earlier entries in the history I h
 
 My rules and my decisions have to outlive any one commit, and I have to be able to read them without this tool.
 
-- **Rules go in.** A policy file in Box is read on every new commit. When it already answers the point, there is no
-  question: the commit is reported as breaking my sentence. The page shows two recorded runs of one change, with and
+- **Rules go in.** A policy file in Box is read on every new commit, and before any follow-up is asked. When it
+  already answers the point, there is no question: the commit is reported as breaking my sentence. The page shows two recorded runs of one change, with and
   without that line; with it, that one sentence judges the same seven commits.
 - **Decisions come out.** Each vote is a runnable test, filed in Box.
 - **No Box token on the machine.** The Fly connector adds it. The two machines that run code cannot reach Box at all.
@@ -134,9 +141,10 @@ To make new ones you need a model: by default the Claude Code CLI, or set `CV_LL
    "reversed" or "something else" comes with moves. Plain code runs them on the code before and after, and the comment
    lists them only when the two behave differently there; otherwise it says "suspected".
 
-8. **Ask instead of assuming (on the page).** After a vote, plain code searches for the closest unanswered case on
-   which versions that behaved alike so far differ, and writes a test of only the answered cases. The agent on the
-   repository does not do this step yet.
+8. **Ask instead of assuming.** In the repository, a commit that departs only from a guess (or from the model's
+   reading) is replayed on the code before and after; if they differ there, I am asked about the shortest such case.
+   On the page, after a vote, plain code searches for the closest unanswered case on which versions that behaved alike
+   so far differ, and writes a test of only the answered cases.
 
 New questions come from running code. The second look is a model's judgement: reproducing its moves shows that
 behaviour changed, not that the judgement about your decision is right.
@@ -166,6 +174,10 @@ What the second look adds is evidence: all 31 of its alarms came with moves that
 What the saved test adds: no model call, the same answer every time, a file you can read, and it still speaks when the
 model is down. On these sets it caught nothing the second look missed, and on the earlier set it added one false alarm.
 
+These count what gets raised. The agent has since started to ask, not flag, when an alarm rests only on a guess or a
+reading. Replayed on the saved results with no new model calls: of the 20 reversals in the main set, 7 still break the
+answered example and are flagged, and 13 now arrive as a question. None is lost.
+
 The earlier blind set (84 pairs) said the same about the first two: plain review 82 to 83 exactly right, saved test 56,
 with 16 false alarms of 60. The second look was built after that run, so its 83 of 84 there does not count as blind.
 
@@ -180,7 +192,8 @@ These are replays made afterwards, not live use; the payment planner one is an e
 
 - Small, deterministic, stdlib-only Python. No network, clock or randomness in the code under test.
 - It reviews commits after they are pushed. It does not block anything.
-- A saved test pins the examples it was built from, not every case your sentence might cover, and raises false alarms.
+- A saved test pins the examples it was built from, not every case your sentence might cover. Its guesses can be wrong,
+  which is why they are asked about. A real regression on an unasked case therefore arrives as a question, not a flag.
 - The second look costs one model call per commit (about 12 s on my laptop) and its judgement can be wrong.
 - "No difference found" means none within the search bound, not a proof of equivalence.
 - The harness is model-written. It can hide a difference by watching too little, so read it.

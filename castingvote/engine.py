@@ -272,6 +272,89 @@ def said_test(answers, harness=""):
     return test_file("\n".join(lines) + "\n", harness)
 
 
+SAID_HEAD = "# What you answered when a change did something else: (moves, what you turned down, what you chose)"
+SAID = SAID_HEAD + '''
+SAID = [
+]
+
+
+def heard(moves, keys):
+    db, answer = fresh(), None
+    for action, params in moves:
+        answer = step(db, action, **params)
+    now = seen(db)
+    return {k: answer if k == ''' + "ANSWER" + ''' else now.get(k) for k in keys}
+
+
+def test_kept_you_said():
+    for moves, theirs, _ in SAID:
+        assert heard(moves, theirs) != theirs, moves
+
+
+def test_review_you_said():
+    for moves, _, mine in SAID:
+        assert heard(moves, mine) == mine, moves
+'''
+
+
+def listed(test, name):
+    """The entries of one `NAME = [...]` list in a saved test, one to a line as it is written."""
+    block = re.search(rf"^{name} = \[\n(.*?)^\]$", test, re.M | re.S)
+    return [ast.literal_eval(line.strip().rstrip(",")) for line in block[1].splitlines()] if block else []
+
+
+def guesses(test):
+    """The situations a saved test only assumes: (moves, what was turned down, what was chosen or both kept)."""
+    return listed(test, "ELSEWHERE") + listed(test, "BUSY")
+
+
+def steps(moves):
+    return ", ".join(f"{a}({', '.join(f'{k}={v!r}' for k, v in p.items())})" for a, p in moves)
+
+
+def noted(test, note):
+    """Put a note beside the decision, where decided() reads it."""
+    return re.sub(r"^( *# You decided: .*)$", lambda m: f"{m[1]}\n    # Asked later, {note}", test, count=1, flags=re.M)
+
+
+def settle(test, moves, said, note, wrong=()):
+    """Record what the owner answered about one situation they had not been asked about. said: (turned down, chose), or
+    None for "either is fine". Either way the guess about that situation goes: only their own words judge it now.
+    wrong: other situations whose guess that answer showed to be mistaken. They go too, without becoming answers."""
+    moves = [(a, p) for a, p in moves]
+    wrong = [[(a, p) for a, p in other] for other in wrong]
+    about = f"after {steps(moves)}:"
+    out, inside = [], ""
+    for line in test.split("\n"):
+        if line.endswith(" = ["):
+            inside = line[:-4]
+        elif line == "]":
+            inside = ""
+        elif inside in ("ELSEWHERE", "BUSY", "SAID"):
+            entry = ast.literal_eval(line.strip().rstrip(","))[0]
+            if entry == moves or inside != "SAID" and entry in wrong:
+                continue
+        if not line.strip().startswith(f"# Asked later, {about}"):
+            out.append(line)
+    test = "\n".join(out).rstrip("\n") + "\n"
+    if said:
+        if SAID_HEAD not in test:
+            test += "\n\n" + SAID.replace("== ANSWER", f"== {ANSWER!r}")
+        test = test.replace("SAID = [\n", f"SAID = [\n    {(moves, *said)!r},\n", 1)
+    return noted(test, f"{about} {note}")
+
+
+def core(test):
+    """A saved test without its guesses: only what the owner was actually asked."""
+    head, mark, said = test.partition("\n" + SAID_HEAD)
+    return head.split("\n# The same disagreement")[0] + mark + said
+
+
+def values(world, keys):
+    """What one version shows of the things a choice is about."""
+    return {k: [world["status"], world["value"]] if k == ANSWER else world["state"].get(k) for k in keys}
+
+
 def run_tests(app_mod, test_src):
     """Run plain test_* functions with `import app` bound to app_mod. Returns failures, one "name: Type: message" each.
     A suite that runs nothing is a failure: it shows nothing about either version."""
@@ -359,9 +442,7 @@ def make_test(name, decision, trace, chosen, reorderings=(), others=(), busy=())
     keys = scope(trace)
     moved = [t["action"] for t in trace[1:]]
 
-    def values(world, keys=keys):
-        return {k: [world["status"], world["value"]] if k == ANSWER else world["state"].get(k) for k in keys}
-
+    mine_of = lambda world: values(world, keys)
     lines = [f"MOVES = {[(a, p) for a, p in moved]!r}", "", "",
              "def outcome(moves):",
              "    db, answer = fresh(), None",
@@ -373,14 +454,14 @@ def make_test(name, decision, trace, chosen, reorderings=(), others=(), busy=())
              f"def test_kept_{name}():",
              f"    # You decided: {' '.join(decision.split())}",
              "    # Fails only if exactly what you turned down comes back.",
-             f"    assert outcome(MOVES) != {values(theirs)!r}",
+             f"    assert outcome(MOVES) != {mine_of(theirs)!r}",
              "", "",
              f"def test_review_{name}():",
              "    # Fails when the result is neither what you chose nor what you turned down.",
-             f"    assert outcome(MOVES) == {values(mine)!r}"]
+             f"    assert outcome(MOVES) == {mine_of(mine)!r}"]
     for n, again in enumerate(reorderings, 2):
         lines += ["", "", f"def test_review_{name}_order{n}():",
-                  f"    assert outcome({[t['action'] for t in again[1:]]!r}) == {values(again[-1]['worlds'][chosen])!r}"]
+                  f"    assert outcome({[t['action'] for t in again[1:]]!r}) == {mine_of(again[-1]['worlds'][chosen])!r}"]
     def situation(other):
         keys = scope(other)
         return ([tuple(t["action"]) for t in other[1:]],
@@ -395,6 +476,7 @@ def make_test(name, decision, trace, chosen, reorderings=(), others=(), busy=())
     crowded = [(moves, theirs, agreed(theirs, mine)) for moves, theirs, mine in map(situation, busy)]
     if cases or crowded:
         lines += ["", "", "# The same disagreement in other situations: (moves, what you turned down, what you chose)",
+                  "# My guess that you meant the same there. You were not asked: a change that breaks one is asked about.",
                   "ELSEWHERE = [", *(f"    {case!r}," for case in cases), "]",
                   "# With something else going on: (moves, what you turned down, what both versions kept)",
                   "BUSY = [", *(f"    {case!r}," for case in crowded), "]",
@@ -427,7 +509,7 @@ def broken_moves(failures, moves):
     for kind in ("test_kept_", "test_review_"):
         named = [part for part in found if part[0].startswith(kind) and not re.search(r"_order\d+$", part[0])]
         for part in sorted(named, key=lambda p: p[0].endswith("_elsewhere")):
-            if not part[0].endswith("_elsewhere"):
+            if not part[0].endswith(("_elsewhere", "_you_said")):
                 return moves
             if len(part) == 2 and part[1].startswith("["):
                 return [list(move) for move in ast.literal_eval(part[1])]
@@ -453,8 +535,9 @@ def weight(failures):
 
 
 def decided(test):
-    """The call a saved test keeps, in words."""
-    return test.split("# You decided: ", 1)[-1].split("\n", 1)[0]
+    """The call a saved test keeps, in words, with what was answered about it since."""
+    first = test.split("# You decided: ", 1)[-1].split("\n", 1)[0]
+    return first + "".join(" Asked later, " + note for note in re.findall(r"# Asked later, (.*)", test))
 
 
 def carried(test):

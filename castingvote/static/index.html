@@ -255,19 +255,20 @@ function pick(i) {
   boxSwitch();
   $("question").textContent = q.from_message ? "The commit says it will: “" + q.rule + "”. The code does not do that." : q.rule ? "This is already written down, so there is nothing to ask. The code breaks it: “" + q.rule + "”" : words.question;
   $("stamps").innerHTML = ""; stamps();
-  $("found").innerHTML = ""; $("finding").hidden = !!c.meta.caught;
+  $("found").innerHTML = ""; $("finding").hidden = !!(c.meta.caught || c.meta.settles);
   $("calls").innerHTML = c.questions.length > 1 ? '<span class="story" style="margin:0">In this change:</span>' + c.questions.map((x, n) => '<button aria-pressed="' + (n === i) + '" data-n="' + n + '">' + tab(x, n) + "</button>").join("") : "";
-  $("call").querySelector("b").textContent = q.from_message ? "Its own message." : q.rule ? "Already decided." : "Your casting vote.";
-  $("call").querySelector("span").textContent = q.from_message ? "Turn that sentence into a test, so a later change that breaks it is flagged." : q.rule ? "Turn the written rule into a test, so a later change that breaks it is flagged." : "Which did you mean? Your answer becomes a test.";
+  $("call").querySelector("b").textContent = c.meta.settles ? "One question." : q.from_message ? "Its own message." : q.rule ? "Already decided." : "Your casting vote.";
+  $("call").querySelector("span").textContent = c.meta.settles ? "Which is right here? Your answer joins the test of your earlier call." : q.from_message ? "Turn that sentence into a test, so a later change that breaks it is flagged." : q.rule ? "Turn the written rule into a test, so a later change that breaks it is flagged." : "Which did you mean? Your answer becomes a test.";
   $("calls").querySelectorAll("button").forEach(b => b.onclick = () => { pick(+b.dataset.n); $("question").scrollIntoView({block: "start"}); });
   $("verdict").innerHTML = "";
   $("call").hidden = true;  // nothing from the last example stays clickable while this one loads
   $("worlds").innerHTML = "";
   say("idle", "Running both versions…");
   $("choices").innerHTML = q.rule ? '<button data-c="rival">' + (q.from_message ? "Hold it to its message" : "Protect my rule") + "</button>"
-    : '<button data-c="built">' + esc(words.built) + '</button><button data-c="rival">' + esc(words.rival) + '</button><button data-c="neither">Neither, or does not matter</button>';
+    : '<button data-c="built">' + esc(words.built) + '</button><button data-c="rival">' + esc(words.rival) + '</button><button data-c="neither">' + (c.meta.settles ? "Either is fine" : "Neither, or does not matter") + '</button>';
   $("choices").querySelectorAll("button").forEach(b => b.onclick = () => choose(b.dataset.c).catch(e => $("verdict").textContent = e.message));
-  $("proof").innerHTML = c.meta.caught ? "<p><b>The only difference between the two commits:</b></p><pre>" + esc(q.diff) + "</pre><p><b>The test saved at my vote, which passes on both:</b></p><pre>" + esc(c.saved_test) + "</pre>" : (q.rule || c.meta.ask?.[i] ? "<p><b>The question as the agent asked it:</b> " + esc(q.question) + "<br><b>Built:</b> " + esc(q.built) + " <b>Other reading:</b> " + esc(q.rival) + "</p>" : "") +
+  if (c.meta.answered) $("verdict").innerHTML = "<p class='story'>This one has been answered. Answering again replaces it.</p>";
+  $("proof").innerHTML = c.meta.settles ? "<p><b>The call it comes from:</b> " + esc(c.meta.settles.decided) + "</p><p><b>The commit:</b> " + esc(c.request) + "</p><p><b>The only difference between the two versions:</b></p><pre>" + esc(q.diff) + "</pre>" : c.meta.caught ? "<p><b>The only difference between the two commits:</b></p><pre>" + esc(q.diff) + "</pre><p><b>The test saved at my vote, which passes on both:</b></p><pre>" + esc(c.saved_test) + "</pre>" : (q.rule || c.meta.ask?.[i] ? "<p><b>The question as the agent asked it:</b> " + esc(q.question) + "<br><b>Built:</b> " + esc(q.built) + " <b>Other reading:</b> " + esc(q.rival) + "</p>" : "") +
     "<p><b>The request:</b> " + esc(c.request) + "</p><p><b>Written rules:</b></p><pre>" + esc(c.rules + (q.policy ? "\nFrom the policy file in Box:\n" + q.rule : "")) +
     "</pre><p><b>The only difference between the two versions:</b></p><pre>" + esc(q.diff) + "</pre><p>" +
     (q.bounds.shortest ? "Shortest difference among these sample moves: " + q.sequence.length + " moves (every shorter sequence was replayed)." : "A difference found in " + q.sequence.length + " moves.") +
@@ -362,7 +363,7 @@ async function followUp(d, choice, more) {
       "<details><summary>Read the test</summary><pre>" + esc(f.test) + "</pre></details>" +
       (f.next ? "" : "<p class='small'>Plain code tried " + f.tried + " more evenings and found none that splits these further.</p>");
     [...$("stamps").children].forEach((b, i) => stamp(b, i, f.verdicts[i]));
-    $("histline").querySelector("span").textContent = keeps.length + " of " + counted(c.history.length) + " keep " + times + " answers.";
+    $("histline").querySelector("span").textContent = keeps.length + " of " + counted(c.history.length) + (keeps.length === 1 ? " keeps " : " keep ") + times + " answers.";
     $("verdict").querySelectorAll("details[data-i]").forEach(row => {
       const i = +row.dataset.i, v = f.verdicts[i], failed = f.answered.findIndex((s, k) => s.of[i + 2] !== picks[k]);
       const n = failed < 0 ? f.answered.length - 1 : failed;  // a row that keeps every answer replays the last one
@@ -436,7 +437,7 @@ async function choose(choice) {
   standing = shown;
   $("follow").hidden = true;
   $("stamps").classList.remove("busy");
-  if (choice === "neither") {
+  if (choice === "neither" && !c.meta.settles) {
     voted = {}; said = []; later = []; stamps(); press();
     return $("verdict").innerHTML = "<p>Left alone. Nothing is remembered and nothing changes.</p>";
   }
@@ -467,6 +468,11 @@ async function choose(choice) {
     if (keeps) { choose.saving = false; buttons.forEach(b => b.disabled = false); }
   }
   if (mine !== ballot || JSON.stringify(moves) !== shown) return;  // a newer click, question or move
+  if (d.settled) return $("verdict").innerHTML = "<h2 style='margin-top:14px'>" + esc(d.settled) + "</h2><p>" +
+    (d.saved ? "Added to the test of your earlier call" + (d.filed_in_box ? " and filed in Box." : ".") : "Preview only, nothing saved." + (owner() ? "" : " It is my repository, so only my answer counts.")) +
+    (d.dropped ? " This change also contradicted " + (d.dropped === 1 ? "1 other guess of mine. It is dropped: nobody was asked about that case." : d.dropped + " other guesses of mine. They are dropped: nobody was asked about those cases.") : "") + "</p>" +
+    (/^https:\/\/github\.com\//.test(d.url) ? '<p><a href="' + esc(d.url) + '">The note on the commit</a></p>' : "") +
+    "<details><summary>Read the test</summary><pre>" + esc(d.test) + "</pre></details>";
   if (!judges()) d.later = [];
   d.moves = shown;
   voted[choice] = d;
@@ -531,7 +537,7 @@ function playground() {
   $("reset").onclick = () => { moves = []; controls(); show(0).catch(oops); };
 }
 
-const headline = {asked: "Asked for a casting vote", rule: "Caught a broken rule", regression: "Flagged a regression", changed: "Worth a look", incomplete: "Could not finish checking", quiet: "Stayed quiet", vote: "Voted"};
+const headline = {asked: "Asked for a casting vote", rule: "Caught a broken rule", regression: "Flagged a regression", changed: "Worth a look", incomplete: "Could not finish checking", quiet: "Stayed quiet", vote: "Voted", followup: "Asked before calling it a regression", answered: "You answered: not a regression"};
 
 async function timeline() {
   const {repo, entries} = await api("/api/log", null, () => {});
@@ -547,7 +553,7 @@ async function timeline() {
     return '<div class="commit"><div><code>' + (e.kind === "vote" ? (owner() ? "your vote" : "my vote") : esc(e.sha)) + "</code> " + esc(e.title) + '<br><span class="' + (e.kind === "regression" ? "fail" : "story") + '">' + headline[e.kind] + "</span>" +
       '</div><span class="story">' + new Date(e.at * 1000).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) + '</span>' + (e.said.length || (e.used || []).length ? "<details" + (e.correction ? " open" : "") + "><summary>What it did and said</summary>" + (said || "Nothing to ask.") + '<div class="used">' + (e.used || []).map(esc).join(" → ") + "</div></details>" : "") + '<div style="grid-column:1/-1">' +
       (/^https:\/\/github\.com\//.test(e.url || "") ? '<a href="' + esc(e.url) + '">The comment on GitHub</a> ' : "") + (live ? '<a href="?case=' + esc(e.sha) + '">Run this decision yourself</a> ' : "") +
-      cases.filter(x => x.meta.sha === e.sha && e.kind !== "vote").map(x => '<a href="?case=' + esc(x.id) + '"><b>Watch what changed, side by side</b></a>').join("") + "</div></div>";
+      cases.filter(x => x.meta.sha === e.sha && e.kind !== "vote").map(x => '<a href="?case=' + esc(x.id) + '"><b>' + (x.meta.settles ? (x.meta.answered ? "See the question" : "Answer the question") : "Watch what changed, side by side") + '</b></a>').join("") + "</div></div>";
   }).join("");
 }
 
@@ -561,7 +567,7 @@ function open(id) {
   $("unseen").hidden = !cases.some(x => x.meta.group);
   document.querySelectorAll("[data-e]").forEach(b => b.onclick = () => go(b.dataset.e));
   const theirs = c.meta.live && !owner();  // a commit the agent asked me about, seen by someone else
-  $("hook").textContent = theirs ? "My agent made a call I never made." : c.meta.hook;
+  $("hook").textContent = theirs && !c.meta.settles ? "My agent made a call I never made." : c.meta.hook;
   $("sub").textContent = theirs ? c.meta.sub + ". A real question it asked me on my demo repository, where I stage the commits. Your vote here is a preview and changes nothing." : c.meta.sub;
   if (id && c.id !== id) $("sub").textContent = "That link points to a change that is not shown here, so this is an example instead." + (owner() ? "" : " If the change is yours, open your owner link once, then follow it again.");
   $("play").open = false;

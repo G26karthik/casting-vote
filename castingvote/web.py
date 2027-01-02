@@ -44,8 +44,12 @@ def timeline(owner):
     for n, line in enumerate(path.read_text(encoding="utf-8").splitlines()):
         entry = json.loads(line)
         key = entry["sha"] if entry["kind"] != "vote" and entry["sha"] else n
-        posted = latest.get(key, {}).get("kind") in ("regression", "rule", "asked", "changed")  # a comment is up
-        if not (posted and entry["kind"] in ("quiet", "incomplete")):
+        was = latest.get(key, {})
+        posted = was.get("kind") in ("regression", "rule", "asked", "changed", "followup", "answered")  # a comment is up
+        # an answer clears its own question, never a break found on the same commit (an earlier answer's it may)
+        cleared = (entry["kind"] == "answered" and was.get("kind") in ("regression", "rule")
+                   and "your answer" not in was.get("used", []))
+        if not (posted and entry["kind"] in ("quiet", "incomplete") or cleared):
             latest[key] = entry
     entries = list(latest.values())
     for e in entries:
@@ -240,9 +244,75 @@ def find(body, owner):
             "sprite": sandbox.sprite("a"), "ms": round((time.perf_counter() - started) * 1000)}
 
 
+def broken_guesses(test, before, after):
+    """Traces of the saved test's guesses that the second version breaks and the first one does not."""
+    tried = [([list(m) for m in moves], theirs) for moves, theirs, _ in engine.guesses(test)]
+    if not tried:
+        return []
+    traces, _ = run_each(before, after, [moves for moves, _ in tried])
+    return [trace for (_, theirs), trace in zip(tried, traces)
+            if engine.values(trace[-1]["worlds"][1], theirs) == theirs != engine.values(trace[-1]["worlds"][0], theirs)]
+
+
+ANSWERED = {"built": "You answered: keep what it did before. So this is a regression.",
+            "rival": "You answered: the new behaviour is right. Not a regression.",
+            "neither": "You answered: either is fine. I will not ask about this case again."}
+
+
+def settle(c, question, built_src, body, owner):
+    """An answer about a case the agent asked about: it joins the saved test of the call it came from."""
+    started, where, choice = time.perf_counter(), c["meta"]["settles"], body["choice"]
+    moves = question["sequence"]
+    if choice not in ANSWERED or body.get("moves", moves) != moves:
+        raise ValueError("the question is about the moves it was asked with: open it again")
+    trace = run_both(built_src, question["rival_src"], moves)
+    keys = engine.scope(trace)
+    if not keys:
+        raise ValueError("both versions agree here now, so there is nothing to answer")
+    old, new = (engine.values(world, keys) for world in trace[-1]["worlds"])
+    said = {"built": (new, old), "rival": (old, new), "neither": None}[choice]
+    words = "either is fine" if not said else "you said " + "; ".join(
+        f"{k}: {json.dumps(v)}" for k, v in said[1].items())
+    path = DATA / "decisions" / where["test"]
+    if not path.is_file():
+        raise ValueError("that call has since been replaced by a newer one, so there is nothing to add this to")
+    test = path.read_text(encoding="utf-8")
+    # "the old behaviour" confirms the guess; anything else shows it was wrong wherever this change contradicts it
+    # shortcut: guesses dropped here do not come back if the answer is changed; vote the call again to rebuild them
+    wrong = [] if choice == "built" else [[x["action"] for x in t[1:]] for t in
+                                          broken_guesses(test, built_src, question["rival_src"])]
+    dropped = len([g for g in wrong if g != moves])
+    with lock:
+        code = engine.settle(path.read_text(encoding="utf-8"), moves, said, words, wrong)
+        if owner:
+            write(path, code)
+    filed, url = False, ""
+    if owner:
+        write(c["folder"] / "meta.json", json.dumps(dict(c["meta"], answered=choice)))
+        try:
+            filed = connectors.box_save(f"casting-vote-{path.stem}-{int(time.time())}.py.txt", code)
+        except RuntimeError as e:  # the answer is already saved; Box is the copy
+            print("box upload failed:", e)
+        from .agent import comment  # the agent imports this module
+        try:
+            url = "" if c["meta"].get("answered") == choice else comment(where["sha"], f"**{ANSWERED[choice]}**\n\nAbout: {where['decided']}\n\n`{engine.steps(moves)}`"
+                          + (f"\n\nThis change also contradicted {dropped} other guess{'es' * (dropped > 1)} of mine. Dropped: you "
+                             "were not asked there, so I no longer assume anything." if dropped else ""), [], dedup=False)  # changed back is news
+        except Exception as e:  # saved either way
+            print("comment failed:", type(e).__name__, e)
+        # in the timeline this replaces the question asked on the commit
+        note("regression" if choice == "built" else "answered", where["title"], [ANSWERED[choice]],
+             where["sha"][:7], ["your answer", "test extended"] + ["filed in Box"] * bool(filed), url)
+    return {"settled": ANSWERED[choice], "test": code, "saved": owner, "filed_in_box": filed, "url": url,
+            "dropped": dropped,
+            "ran": {"sprite": sandbox.sprite("a"), "ms": round((time.perf_counter() - started) * 1000)}}
+
+
 def decide(body, owner):
     started = time.perf_counter()
     c, question, built_src, moves = lookup(body, owner)
+    if c["meta"].get("settles"):
+        return settle(c, question, built_src, body, owner)
     chosen = {"built": 0, "rival": 1}[body["choice"]]
     (trace, *again), (more,) = run_each(built_src, question["rival_src"], [moves, *engine.orderings(moves)], [
         ["elsewhere", {"app": built_src, "rival": question["rival_src"], "sequence": moves}]])
@@ -367,6 +437,10 @@ def remember(name, code, chosen_src, other_src):
         folder = DATA / "decisions"
         folder.mkdir(parents=True, exist_ok=True)
         replaced = []
+        if (folder / name).is_file():  # same name, same example: voted again the same way, the later answers stay
+            old = (folder / name).read_text(encoding="utf-8")
+            if engine.decided(old).startswith(engine.decided(code) + " Asked later, "):
+                code = old
         for old in sorted(folder.glob("test_*.py")):
             test = old.read_text(encoding="utf-8")
             if test == code:

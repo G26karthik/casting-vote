@@ -3,7 +3,9 @@
 import json, os, shutil, tempfile, threading, unittest
 from pathlib import Path
 
-from castingvote import sandbox, web
+from unittest import mock
+
+from castingvote import agent, sandbox, web
 
 try:
     from playwright.sync_api import sync_playwright
@@ -48,6 +50,28 @@ class Page(unittest.TestCase):
         page = self.open()
         page.click("h1")  # a tap, or the start of a scroll on a phone
         page.wait_for_selector(".banner.split", timeout=15000)
+
+    def test_a_question_from_the_agent_is_answered_on_the_page(self):
+        src = lambda name: (web.EXAMPLES / "dinner" / name).read_text(encoding="utf-8")
+        code = web.decide({"case": "dinner", "q": 0, "choice": "rival"}, owner=False)["test"]
+        (self.data / "decisions").mkdir(exist_ok=True)
+        (self.data / "decisions" / "test_q.py").write_text(code, encoding="utf-8")
+        before, after = src("later/fairer.py"), src("history/2f005ae.py")
+        case = {"REQUEST.md": "Fill freed seats", "RULES.md": src("RULES.md"), "app.py": before,
+                "test_app.py": src("test_app.py")}
+        with mock.patch.object(agent, "DATA", self.data):
+            agent.open_question("q-page", "test_q.py", code, agent.departures(code, None, before, after)[0], case, after,
+                                "abc1234ffff", "Fill the seats", "")
+        self.addCleanup(shutil.rmtree, self.data / "cases" / "q-page", True)
+        page = self.open("?case=q-page")
+        page.wait_for_selector("#call:not([hidden])", timeout=60000)
+        self.assertIn("One question.", page.inner_text("#call"))
+        self.assertIn("Either is fine", page.inner_text("#choices"))
+        self.assertTrue(page.is_hidden("#history") and page.is_hidden("#finding"))
+        page.click("[data-c=rival]")
+        page.wait_for_selector("text=the new behaviour is right. Not a regression.", timeout=60000)
+        self.assertIn("Preview only", page.inner_text("#verdict"))
+        self.assertEqual((self.data / "decisions" / "test_q.py").read_text(encoding="utf-8"), code)
 
     def test_an_earlier_vote_reply_never_replaces_a_later_one(self):
         page = self.open()
