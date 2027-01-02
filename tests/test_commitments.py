@@ -279,7 +279,9 @@ class SecondLookInTheAgent(Watched):
         second = saved(0, "second").replace("# You decided: who goes first", "# You decided: the second call")
         (web.DATA / "decisions" / "test_b.py").write_text(second, encoding="utf-8")
         both = {"test_a.py": {"verdict": "kept", "moves": None, "now": ""},
-                "test_b.py": {"verdict": "reversed", "moves": QUESTIONS[0]["sequence"], "now": "x"}}
+                "test_b.py": {"verdict": "reversed", "now": "x",  # a case that was not the one voted on
+                              "moves": [["join", {"name": "Ana", "size": 2}], ["join", {"name": "Cy", "size": 1}],
+                                        ["cancel", {"seats": 1}]]}}
         self.run_with([RuntimeError("model down"), both], times=2)
         self.assertIn("the second call", "".join(self.posted))
 

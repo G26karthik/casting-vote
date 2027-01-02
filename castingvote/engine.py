@@ -308,6 +308,20 @@ def guesses(test):
     return listed(test, "ELSEWHERE") + listed(test, "BUSY")
 
 
+def voted(test):
+    """The moves the owner was shown when they voted."""
+    line = re.search(r"^MOVES = (.*)$", test, re.M)
+    return [(a, p) for a, p in ast.literal_eval(line[1])] if line else []
+
+
+def answered(test, moves):
+    """The invariant: a case the owner has spoken about is judged only by what they said. It is never asked again,
+    never answered over, and a model's reading of it counts for nothing while their own answer holds."""
+    moves = [(a, p) for a, p in moves]
+    said = [voted(test), *([(a, p) for a, p in entry[0]] for entry in listed(test, "SAID"))]
+    return moves in said or f"# Asked later, after {steps(moves)}:" in test  # the note covers "either is fine"
+
+
 def steps(moves):
     return ", ".join(f"{a}({', '.join(f'{k}={v!r}' for k, v in p.items())})" for a, p in moves)
 
@@ -322,6 +336,8 @@ def settle(test, moves, said, note, wrong=()):
     None for "either is fine". Either way the guess about that situation goes: only their own words judge it now.
     wrong: other situations whose guess that answer showed to be mistaken. They go too, without becoming answers."""
     moves = [(a, p) for a, p in moves]
+    if moves == voted(test):  # both answers at once would reject every version
+        raise ValueError("you answered this case when you voted; to change that answer, vote on it again")
     wrong = [[(a, p) for a, p in other] for other in wrong]
     about = f"after {steps(moves)}:"
     out, inside = [], ""

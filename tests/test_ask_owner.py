@@ -3,8 +3,8 @@ regression. Each test failed before the change."""
 import json, unittest
 from unittest import mock
 
-from test_commitments import Watched, commit, found
-from test_review import APP, DINNER, STRICT, judge
+from test_commitments import QUESTIONS, Watched, commit, found
+from test_review import APP, DINNER, ROOT, STRICT, TESTS, judge
 from castingvote import agent, connectors, discover, engine, web
 
 HOLDS = (DINNER / "history/2f005ae.py").read_text(encoding="utf-8")  # holds the seat you voted on, not every seat
@@ -169,6 +169,42 @@ class AsksBeforeItAccuses(Watched):
             self.answer(choice)
         self.assertEqual(["this is a regression" in body for body in self.posted], [True, False, True])
         self.assertEqual([e["kind"] for e in self.entries() if e["sha"] == "1111111"], ["regression"])
+
+    def claim(self, moves):
+        reply = {"test_a.py": {"verdict": "reversed", "moves": moves, "now": "Ben is no longer seated."}}
+        return mock.patch.object(agent, "recheck", lambda *a, **k: reply)
+
+    def test_the_case_you_voted_on_is_never_asked_again_when_the_model_is_wrong_about_it(self):
+        older = (ROOT / "examples/caught/saved_test.py").read_text(encoding="utf-8")  # no guess lists, no SAID
+        for sha, saved_test in ((1, self.voted), (2, older)):
+            self.test.write_text(saved_test, encoding="utf-8")
+            with self.claim(QUESTIONS[0]["sequence"]):
+                self.assertEqual(self.review(sha, src=STRICT, before=APP)["kind"], "quiet")
+            self.assertEqual(self.posted, [], "your answer is satisfied: the model's claim raises nothing")
+            self.assertEqual(list((web.DATA / "cases").glob("q-*")), [])
+
+    def test_a_later_answer_is_not_asked_again_either(self):
+        self.review()
+        moves = json.loads((web.DATA / "cases" / self.question() / "recorded.json").read_text(
+            encoding="utf-8"))["questions"][0]["sequence"]
+        self.answer("rival")
+        with self.claim(moves):
+            self.assertEqual(self.review(2, HOLDS + "\n# again\n", STRICT)["kind"], "quiet")
+        self.assertEqual(self.posted, [])
+
+    def test_no_later_answer_can_contradict_the_vote_itself(self):
+        older = (ROOT / "examples/caught/saved_test.py").read_text(encoding="utf-8")
+        for saved_test in (self.voted, older):
+            with self.assertRaises(ValueError):
+                engine.settle(saved_test, QUESTIONS[0]["sequence"], ({"free seats": 1}, {"free seats": 0}), "x")
+
+    def test_a_question_left_over_about_the_voted_case_cannot_be_answered(self):
+        trace = web.run_both(APP, STRICT, QUESTIONS[0]["sequence"])  # what the earlier code could leave behind
+        case = {"REQUEST.md": "x", "RULES.md": "", "app.py": APP, "test_app.py": TESTS}
+        agent.open_question("q-stale", "test_a.py", self.voted, trace, case, STRICT, "1" * 10, "t", "")
+        with self.assertRaises(ValueError):
+            self.answer("built")
+        self.assertEqual(self.test.read_text(encoding="utf-8"), self.voted)
 
     def test_a_visitor_can_look_but_nothing_is_kept(self):
         self.review()

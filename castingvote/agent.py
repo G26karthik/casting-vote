@@ -63,13 +63,12 @@ ASK = "**Before I call this a regression, one question.**"
 def departures(test, look, before, after):
     """Situations the owner was never asked about where this commit, and not the code before it, goes against a saved
     call: where one of the test's guesses breaks, or where the second look shows it. Shortest first."""
-    heard = [[list(m) for m in entry[0]] for entry in engine.listed(test, "SAID")]
     found = broken_guesses(test, before, after)
     if look and look["verdict"] == "reversed" and look["moves"]:
         trace = run_both(before, after, look["moves"])
         if trace[-1]["worlds"][0] != trace[-1]["worlds"][1]:
             found.append(trace)
-    return sorted((t for t in found if [x["action"] for x in t[1:]] not in heard), key=len)
+    return sorted((t for t in found if not engine.answered(test, [x["action"] for x in t[1:]])), key=len)
 
 
 def answer_of(value):
@@ -153,6 +152,10 @@ def review(commit, config, last_try=False):
         held = engine.weight(failed[name]) == 0  # the example the owner judged still does what they chose
         proof = engine.weight(failed[name]) == 2
         shown = look and look["verdict"] == "reversed" and look["moves"]
+        if shown and held and engine.answered(test, look["moves"]):  # refuted by running their own answer
+            said.append("The second look read this as reversing a call. On the very case it gave, this change does what "
+                        "you answered, so nothing is raised: " + line)
+            look, shown = dict(look, verdict="kept", moves=None), False
         if not proof and before and (outcome == "reversed" or shown):
             extra = "" if harness.has_interface(app) else engine.carried(test)
             try:

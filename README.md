@@ -65,7 +65,7 @@ something I said, so neither is proof.
 My answer joins the test as something I said. "Keep what it did before" makes that commit a regression. "What it does
 now is right" or "either is fine" clears it, and the guesses that commit contradicted are dropped rather than turned
 into answers. It asks only when a commit actually lands on an unasked case, one question per commit, never the same
-one twice, and not at all when my written rules (the ones from before the commit, and the Box file) already answer it.
+one twice, never about a case I have already answered (even if the model misreads it), and not at all when my written rules (the ones from before the commit, and the Box file) already answer it.
 
 A failed or unfinished check is reported as that, never as quiet, and is retried up to three times.
 The page shows the history under "What it did on its own".
@@ -175,8 +175,12 @@ What the saved test adds: no model call, the same answer every time, a file you 
 model is down. On these sets it caught nothing the second look missed, and on the earlier set it added one false alarm.
 
 These count what gets raised. The agent has since started to ask, not flag, when an alarm rests only on a guess or a
-reading. Replayed on the saved results with no new model calls: of the 20 reversals in the main set, 7 still break the
-answered example and are flagged, and 13 now arrive as a question. None is lost.
+reading. I then ran the main set through the agent's own review code, with the second look's recorded replies, a faked
+GitHub, no written rules and no new model calls: all 20 commits that reverse a decision got a comment, 7 as a flag and
+13 as a question, and none of the 95 harmless pairs was mentioned. That is a replay, not a live run.
+
+I also tried having plain code look for unasked cases by itself on every commit, and left it out: it would have raised
+questions on harmless commits and found nothing the second look had missed.
 
 The earlier blind set (84 pairs) said the same about the first two: plain review 82 to 83 exactly right, saved test 56,
 with 16 false alarms of 60. The second look was built after that run, so its 83 of 84 there does not count as blind.
