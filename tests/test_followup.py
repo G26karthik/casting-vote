@@ -1,5 +1,7 @@
 """One answer is one situation, not a rule: the follow-up question, and the test made from answers alone."""
-import unittest
+import json, threading, time, unittest, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from unittest import mock
 
 from castingvote import engine, web
 
@@ -118,6 +120,52 @@ class WidestSplit(unittest.TestCase):
     def test_there_must_be_commits_to_tell_apart(self):
         with self.assertRaises(ValueError):
             web.split({"case": "replay"}, False)
+        with self.assertRaises(KeyError):
+            web.split({"case": "q-123"}, False)  # only the shipped examples, whose commits never change
+
+    def test_visitors_who_ask_together_share_one_search(self):
+        web.SPLITS.clear()
+        runs = []
+
+        def slow(op, payload, side="a"):
+            runs.append(op)
+            time.sleep(0.3)
+            return {"moves": A, "outcomes": 3}
+
+        with mock.patch.object(web.sandbox, "call", slow), ThreadPoolExecutor(8) as pool:
+            replies = list(pool.map(lambda _: web.split({"case": "dinner"}, False), range(8)))
+        web.SPLITS.clear()
+        self.assertEqual(runs, ["split"])
+        self.assertEqual(sorted(r["fresh"] for r in replies), [False] * 7 + [True])
+
+    def test_waiting_for_a_search_costs_no_voter_their_turn(self):
+        server = web.sandbox.Server(("127.0.0.1", 0), web.Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        web.SPLITS.clear()
+        release, url = threading.Event(), f"http://127.0.0.1:{server.server_address[1]}/api/"
+        real = web.sandbox.call
+
+        def stuck(op, payload, side="a"):
+            if op != "split":
+                return real(op, payload, side)
+            release.wait(60)
+            return {"moves": None, "outcomes": 1}
+
+        def post(path, body):
+            request = urllib.request.Request(url + path, json.dumps(body).encode(), {"content-type": "application/json"})
+            with urllib.request.urlopen(request, timeout=90) as reply:
+                return reply.status
+
+        with mock.patch.object(web.sandbox, "call", stuck), ThreadPoolExecutor(10) as pool:
+            searching = [pool.submit(post, "split", {"case": "dinner"}) for _ in range(9)]  # more than the 6 turns
+            time.sleep(1)
+            try:
+                self.assertEqual(pool.submit(post, "run", {"case": "dinner", "q": 0}).result(timeout=12), 200)
+            finally:
+                release.set()
+            self.assertEqual([s.result() for s in searching], [200] * 9)
+        web.SPLITS.clear()
 
 
 class NextQuestion(unittest.TestCase):

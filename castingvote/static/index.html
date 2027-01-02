@@ -434,7 +434,7 @@ async function widest() {
   if (!f.moves) return say_("It found no evening of up to " + f.max_len + " moves on which they differ.");
   moves = f.moves; controls(); show(moves.length).catch(oops);
   const found = (f.complete ? "It covered all " + f.covers.toLocaleString() + " evenings of up to " + f.max_len + " moves" : "It tried " + f.tried.toLocaleString() + " moves before stopping") +
-    " by trying " + f.tried.toLocaleString() + " moves" + (f.sprite ? " on sealed Sprite " + f.sprite : "") + " (" + (f.ms / 1000).toFixed(1) + " s" + (f.fresh ? ", just now" : ", when first asked") + "). " +
+    " by trying " + f.tried.toLocaleString() + " moves" + (f.sprite ? " on sealed Sprite " + f.sprite : "") + " (" + (f.ms / 1000).toFixed(1) + " s, " + (f.fresh ? "just now" : "run at " + new Date(f.at * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) + " and kept: it always ends the same way") + "). " +
     (f.complete ? "None that short splits them more than " + f.outcomes + " ways." : "");
   await ownEvening(undefined, found);
   $("own").scrollIntoView({block: "start", behavior: "smooth"});
@@ -628,11 +628,11 @@ function playground() {
   $("moves").innerHTML = Object.entries(c.actions).map(([a, params]) => '<span class="move row" data-a="' + esc(a) + '">' +
     Object.entries(params).map(([k, vs]) => "<label>" + esc(k) + ' <select data-p="' + esc(k) + '">' + vs.map((v, i) => "<option value=" + i + ">" + esc(v) + "</option>").join("") + "</select></label>").join("") +
     "<button>" + esc(a.replace(/^act_/, "").replace(/_/g, " ")) + "</button></span>").join("") + '<button id="reset">Start over</button>';
-  const judging = c.history.length > 0;
+  const judging = c.history.length > 0 && !c.meta.settles;  // a question about one commit is not a place to explore
   $("play").querySelector("summary").textContent = judging ? "Make up your own evening and judge all " + counted(c.history.length) + " on it" : "Try to break it: make your own moves in both worlds";
   if (judging) $("moves").insertAdjacentHTML("beforeend", '<button id="judge" class="big">Judge all ' + counted(c.history.length) + ' on these moves</button>');
   if ($("judge")) $("judge").onclick = () => ownEvening();
-  const splits = c.history.length >= 3;
+  const splits = judging && c.history.length >= 3 && !c.meta.live;
   if (splits) $("moves").insertAdjacentHTML("beforeend", '<button id="findsplit" class="big">Let it find where they disagree most</button>');
   if ($("findsplit")) $("findsplit").onclick = () => widest();
   $("splitline").hidden = !splits;

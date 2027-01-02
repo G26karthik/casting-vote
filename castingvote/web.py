@@ -409,19 +409,23 @@ def follow(body, owner):
             "ran": {"sprite": sandbox.sprite("a"), "ms": round((time.perf_counter() - started) * 1000)}}
 
 
-SPLITS = {}  # the search takes seconds and always ends the same way, so one run per set of commits
+SPLITS, splitting = {}, threading.Lock()  # one search at a time, and one per set of commits: it always ends the same way
 
 
 def split(body, owner):
-    """Search for the short evening on which the listed commits do the most different things."""
-    sources = [src for _, src in history(load_cases(owner)[body["case"]])]
+    """Search for the short evening on which an example's commits do the most different things. Shipped examples
+    only: their commits never change, so a visitor can cause one search and no more."""
+    sources = [src for _, src in history(examples()[body["case"]])]
     if len(sources) < 3:
         raise ValueError("there are no commits here to tell apart")
     key, fresh = tuple(sources), False
     if key not in SPLITS:
-        started, fresh = time.perf_counter(), True
-        found = sandbox.call("split", {"sources": sources})
-        SPLITS[key] = dict(found, sprite=sandbox.sprite("a"), ms=round((time.perf_counter() - started) * 1000))
+        with splitting:  # whoever arrives meanwhile waits for this one
+            if key not in SPLITS:
+                started, fresh = time.perf_counter(), True
+                found = sandbox.call("split", {"sources": sources})
+                SPLITS[key] = dict(found, sprite=sandbox.sprite("a"), at=time.time(),
+                                   ms=round((time.perf_counter() - started) * 1000))
     return dict(SPLITS[key], fresh=fresh)
 
 
@@ -538,12 +542,14 @@ class Handler(BaseHTTPRequestHandler):
                        "/api/ask": follow, "/api/own": own, "/api/split": split}.get(self.path)
             if not handler:
                 return self.send(404, {"error": "not found"})
-            if not busy.acquire(timeout=15):
+            queues = handler is split  # on its own lock: waiting there must not hold one of the voters' turns
+            if not queues and not busy.acquire(timeout=15):
                 return self.send(503, {"error": "busy with other visitors, try again in a moment"})
             try:
                 result = handler(body, self.owner())
             finally:
-                busy.release()
+                if not queues:
+                    busy.release()
             self.send(200, result)
         except (ValueError, KeyError, TypeError, IndexError, RecursionError) as e:
             self.send(400, {"error": str(e)})
