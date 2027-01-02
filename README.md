@@ -74,6 +74,15 @@ The page shows the history under "What it did on its own".
 The 16:00 schedule stayed quiet on the one that restored my call and flagged the one that broke it; its comment on
 commit `e41e073` is stamped 16:00:19 UTC. The earlier entries in the history I had started by hand.
 
+**The question, asked for real.** The seven commits above are the original experiment. On 2 January I added two more,
+labelled as staged: [`4fa1e13`](https://github.com/G26karthik/casting-vote-demo/commit/4fa1e13bf968a7e4feacfc6e8bd0fb2616284b4e)
+holds the seats again and [`a860396`](https://github.com/G26karthik/casting-vote-demo/commit/a86039693ef08f96083798376c37aa2295eb54e6)
+repeats the change that keeps tables turning. I started nothing by hand. The 03:30 UTC schedule stayed quiet on the
+first and, on the second,
+[asked before calling it a regression](https://github.com/G26karthik/casting-vote-demo/commit/a86039693ef08f96083798376c37aa2295eb54e6#commitcomment-218260098).
+[The question is on the page](https://casting-vote-cap3d.sprites.app/?case=q-98a479c0a0); there anyone can try each
+answer, which changes nothing.
+
 ## Why Box
 
 My rules and my decisions have to outlive any one commit, and I have to be able to read them without this tool.
