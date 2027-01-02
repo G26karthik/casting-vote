@@ -93,6 +93,33 @@ class OwnEvening(unittest.TestCase):
             own(A, case="replay")  # another example's actions, and no commits to judge
 
 
+class WidestSplit(unittest.TestCase):
+    """The search for the evening on which the seven commits do the most different things."""
+    def test_it_finds_three_outcomes_and_covers_every_short_evening(self):
+        web.SPLITS.clear()
+        found = web.split({"case": "dinner"}, False)
+        self.assertEqual((found["outcomes"], len(found["moves"]), found["covers"]), (3, 5, 37448))
+        self.assertTrue(found["complete"] and found["fresh"])
+        self.assertFalse(web.split({"case": "dinner"}, False)["fresh"], "not searched twice")
+        seen = own(found["moves"])
+        self.assertEqual(sorted(seen["of"].count(n) for n in range(3)), [1, 3, 3])
+        self.assertEqual(seen["of"].count(seen["of"][SHAS.index("2f005ae")]), 1)
+        traces = web.sandbox.call_many([["world", {"src": src, "moves": found["moves"]}]
+                                        for _, src in web.history(DINNER)])
+        for n, trace in zip(seen["of"], traces):
+            self.assertEqual(trace, seen["paths"][n], "the steps shown for an outcome are each such commit's steps")
+
+    def test_versions_that_never_differ_and_a_search_cut_short_say_so(self):
+        mods = [engine.load(web.driven(DINNER)) for _ in range(2)]
+        found = engine.widest_split(mods, max_len=3)
+        self.assertEqual((found["moves"], found["outcomes"], found["complete"]), (None, 1, True))
+        self.assertFalse(engine.widest_split(mods, max_moves=10)["complete"])
+
+    def test_there_must_be_commits_to_tell_apart(self):
+        with self.assertRaises(ValueError):
+            web.split({"case": "replay"}, False)
+
+
 class NextQuestion(unittest.TestCase):
     def test_versions_that_never_part_leave_nothing_to_ask(self):
         src = web.driven(DINNER)

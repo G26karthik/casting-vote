@@ -231,6 +231,44 @@ def outcome(mod, sequence):
     return {"status": status, "value": value, "state": jsonable(mod.observe(db))}
 
 
+def widest_split(mods, max_len=5, max_moves=60000):
+    """The shortest evening on which these versions do the most different things. Covers every sequence of up to
+    max_len moves: two that leave every version in the same state behave alike from then on, so one is enough.
+    Moves are undone with savepoints. shortcut: code that commits by itself would break that; deserialize then."""
+    all_moves = list(moves(mods[0].ACTIONS))
+    dbs = [connect() for _ in mods]
+    for mod, db in zip(mods, dbs):
+        mod.setup(db)
+    seen, path, best, tried, complete = {}, [], [1, None], 0, True
+
+    def walk(left):
+        nonlocal tried, complete
+        for move in all_moves:
+            if tried >= max_moves:
+                complete = False
+                return
+            tried += 1
+            for db in dbs:
+                db.execute("savepoint cv")
+            path.append(move)
+            shown = len({json.dumps(world, sort_keys=True) for world in step(mods, dbs, *move)})
+            if shown > best[0] or (best[1] and shown == best[0] and len(path) < len(best[1])):
+                best[:] = shown, list(path)
+            if left > 1:
+                key = tuple(state(db) for db in dbs)
+                if seen.get(key, 0) < left - 1:
+                    seen[key] = left - 1
+                    walk(left - 1)
+            path.pop()
+            for db in dbs:
+                db.execute("rollback to cv")
+                db.execute("release cv")
+
+    walk(max_len)
+    return {"moves": best[1], "outcomes": best[0], "tried": tried, "complete": complete, "max_len": max_len,
+            "covers": sum(len(all_moves) ** n for n in range(1, max_len + 1))}
+
+
 def next_question(mods, base, asked, max_len=None):
     """One answer is about one situation. Find the closest other one, something happening first and then the same
     moves again, where versions that behaved alike in every answered situation (asked) part ways. Closest means fewest

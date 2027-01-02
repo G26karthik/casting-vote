@@ -74,6 +74,7 @@ footer{font-size:13px;color:var(--soft);margin-top:30px}
 #worlds{margin:10px 0}#worlds .world{padding:9px 14px 8px}#worlds .world h3{font-size:17px}#worlds .does{min-height:0;margin-bottom:2px}#worlds .zone{padding:4px 0 0}#worlds .zone>span{margin-bottom:2px}#worlds .items{min-height:34px}#worlds .chair{width:24px;height:30px}#worlds .tag{padding:3px 9px}#worlds .tag svg{width:13px;height:17px}#worlds .ran{margin-top:4px}
 h1{max-width:none;font-size:clamp(28px,3.8vw,40px);margin:14px 0 4px}p.sub{margin-bottom:10px}.banner{min-height:0;padding:9px 16px;font-size:18px;margin:8px 0}
 #waiting{display:block;margin:10px 0 0;border:2px solid var(--ink);border-left:10px solid var(--hot);border-radius:12px;padding:8px 14px;background:var(--card);color:var(--ink);text-decoration:none;box-shadow:3px 3px 0 var(--ink)}#waiting b{font:700 16px var(--serif)}#waiting u{font-weight:700;white-space:nowrap}
+#own .worlds{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
 .staged{font:700 11px var(--sans);text-transform:uppercase;letter-spacing:.08em;border:1px solid var(--soft);border-radius:6px;padding:0 5px;color:var(--soft)}
 @media(max-width:700px){#waiting .long{display:none}h1{font-size:23px;margin-top:8px}p.sub{font-size:14px;margin-bottom:6px}h2{font-size:17px}.banner{font-size:15px;padding:7px 10px}#waiting{font-size:13px;padding:6px 10px}#waiting b{font-size:14px}#worlds .world{padding:7px 8px 6px}#worlds .does{font-size:11.5px;line-height:1.35}.ask{font-size:14px}}
 @media(prefers-reduced-motion:reduce){button:hover,button:active{transform:none}}
@@ -95,6 +96,7 @@ h1{max-width:none;font-size:clamp(28px,3.8vw,40px);margin:14px 0 4px}p.sub{margi
   </div>
   <div id="history" hidden><div id="histline" aria-live="polite"></div><div class="stamps" id="stamps"></div></div>
   <div id="follow" aria-live="polite" hidden></div>
+  <p id="splitline" hidden style="margin:10px 0 0"><button id="splitme">Where do these commits disagree the most? Let it search ▸</button></p>
   <p class="story" id="story"></p>
   <div class="row" id="controls"></div>
   <div class="row chips" id="box" hidden></div>
@@ -105,7 +107,7 @@ h1{max-width:none;font-size:clamp(28px,3.8vw,40px);margin:14px 0 4px}p.sub{margi
 
   <section class="panel">
     <details id="play"><summary>Try to break it: make your own moves in both worlds</summary>
-      <div class="row" id="moves" style="margin-top:10px"></div><div id="own" aria-live="polite"></div></details>
+      <div class="row" id="moves" style="margin-top:10px"></div><p id="sofar" class="story" style="margin:10px 0 0"></p><div id="own" aria-live="polite"></div></details>
     <details><summary>How do I know this is real?</summary><div id="proof"></div></details>
   </section>
   <section class="panel" id="timeline" hidden><h2>What it did on its own</h2><p class="story" id="watching"></p><div id="entries"></div></section>
@@ -227,6 +229,7 @@ const sameMoves = () => JSON.stringify(moves) === JSON.stringify(q.sequence);
 
 function controls() {
   evening++; $("own").innerHTML = "";  // a result is about the moves it was asked with
+  $("sofar").textContent = moves.length ? "Your moves so far: " + moves.map(label).join(" · ") : "No moves yet: add arrivals and freed seats.";
   const trigger = moves[moves.length - 1];
   if (!trigger) return $("controls").innerHTML = "";
   const [action, params] = trigger;
@@ -256,7 +259,7 @@ function boxSwitch() {
 }
 
 function pick(i) {
-  qi = i; q = c.questions[i]; moves = structuredClone(q.sequence); voted = {}; later = [];
+  qi = i; q = c.questions[i]; moves = structuredClone(q.sequence); voted = {}; later = []; agreed = null;
   ballot++; standing = null; replies.clear();
   $("follow").hidden = true;
   const words = asked();
@@ -297,10 +300,11 @@ const guessed = (d, x) => !q.rule && x.verdict !== "ok" && JSON.stringify(x.got)
 const markOf = (d, x) => guessed(d, x) ? "guess" : x.verdict;
 let voted = {};  // choice -> its result, for the moves it was cast on: what flipping changes
 let said = [];  // what the visitor answered about this example, to hold a written rule against
+let agreed = null;  // the commits that do everything answered so far
 let later = [];  // answers to follow-up questions on this decision; they stand when the first vote is flipped
 let ballot = 0, standing = null;  // only the newest click counts; standing: the moves it was made on
 const replies = new Map();  // this question's preview votes, sent once each
-function withdraw() { ballot++; standing = null; voted = {}; $("verdict").innerHTML = ""; $("follow").hidden = true; stamps(); }
+function withdraw() { ballot++; standing = null; voted = {}; agreed = null; $("verdict").innerHTML = ""; $("follow").hidden = true; stamps(); }
 const key = x => x.sha || x.file.replace(/\.py$/, "");
 const counted = n => n + (c.history.every(x => x.sha) ? " commit" : " staged change") + (n === 1 ? "" : "s");
 const judges = () => !q.from_message && (!c.meta.stamped || c.meta.stamped.includes(qi));  // whether the history is judged here
@@ -371,7 +375,7 @@ async function followUp(d, choice, more) {
         : keeps.length + " of " + c.history.length + " do what you just said: " + esc(keeps.map(key).join(", ")) + ".") + "</p>" +
       (keeps.length === 1 && guess.includes(keeps[0]) ? "<p>That is the one I had flagged after your first answer alone, guessing about something you never said.</p>" : "") +
       (open ? "<p>On my repository the agent asks this kind of question on its own. <a href='?case=" + esc(open.id) + "'>See the one it asked →</a></p>" : "") +
-      "<p>Think this was set up? <button id='inventit'>Make up your own evening</button></p>" +
+      "<p>Think this was set up? <button id='searchit'>Let it find where they disagree most</button> <button id='inventit'>Or make up your own evening</button></p>" +
       "<p>Your test now holds your " + (more.length + 1) + " answers and nothing I assumed. It just ran on every commit" + (f.ran.sprite ? " on Sprite " + esc(f.ran.sprite) : "") + " (" + (f.ran.ms / 1000).toFixed(1) + " s).</p>" +
       "<details><summary>Read the test</summary><pre>" + esc(f.test) + "</pre></details>" +
       (f.next ? "" : "<p class='small'>Plain code tried " + f.tried + " more evenings and found none that splits these further.</p>");
@@ -391,6 +395,7 @@ async function followUp(d, choice, more) {
       $("verdict").querySelector(".story") && ($("verdict").querySelector(".story").textContent = "The test of your " + (more.length + 1) + " answers ran on every one just now. " + (c.meta.repo ? "I staged these commits. " : "") + "Open a line to watch what it does.");
     }
     for (const v of Object.values(voted)) v.followed = true;
+    agreed = keeps.map(key);
     said = f.answered.map((s, n) => ({moves: s.moves, state: s.worlds[picks[n]].state, words: names(s)[picks[n]]}));
   }
   box.hidden = false;
@@ -398,6 +403,7 @@ async function followUp(d, choice, more) {
   box.innerHTML = (more.length ? "" : "<h3>One answer is not a rule. What about this evening?</h3>") +
     situations.map(question).join("") + result +
     (more.length ? "" : "<p class='small'>Plain code just found this by trying " + f.tried + " evenings" + (f.ran.sprite ? " on sealed Sprite " + esc(f.ran.sprite) : "") + ": the closest one to yours where commits that behaved alike until now part ways.</p>");
+  if ($("searchit")) $("searchit").onclick = () => widest();
   if ($("inventit")) $("inventit").onclick = () => {
     $("play").open = true; moves = []; controls();
     show(0).then(() => $("play").scrollIntoView({block: "start", behavior: "smooth"})).catch(oops);
@@ -413,25 +419,71 @@ async function followUp(d, choice, more) {
   });
 }
 
+/* the short evening on which the commits part the most: found by plain code on a sealed Sprite, then run and shown */
+async function widest() {
+  const asking = q, say_ = text => { $("own").innerHTML = "<p><b>" + text + "</b></p>"; };
+  $("play").open = true;
+  moves = []; controls(); show(0).catch(oops);
+  const mine = ++evening;
+  say_("Plain code is trying every evening of up to 5 moves on all " + counted(c.history.length) + "…");
+  $("own").scrollIntoView({block: "center", behavior: "smooth"});
+  let f;
+  try { f = await api("/api/split", {case: c.id}, () => {}); }
+  catch (e) { if (mine === evening) say_("The search did not answer: " + esc(e.message) + ". Press the button again."); return; }
+  if (mine !== evening || q !== asking) return;
+  if (!f.moves) return say_("It found no evening of up to " + f.max_len + " moves on which they differ.");
+  moves = f.moves; controls(); show(moves.length).catch(oops);
+  const found = (f.complete ? "It covered all " + f.covers.toLocaleString() + " evenings of up to " + f.max_len + " moves" : "It tried " + f.tried.toLocaleString() + " moves before stopping") +
+    " by trying " + f.tried.toLocaleString() + " moves" + (f.sprite ? " on sealed Sprite " + f.sprite : "") + " (" + (f.ms / 1000).toFixed(1) + " s" + (f.fresh ? ", just now" : ", when first asked") + "). " +
+    (f.complete ? "None that short splits them more than " + f.outcomes + " ways." : "");
+  await ownEvening(undefined, found);
+  $("own").scrollIntoView({block: "start", behavior: "smooth"});
+}
+$("splitme").onclick = () => widest();
+
+/* commits that do this and everything answered above it */
+function together(now) {
+  if (!agreed) return "";
+  const both = now.filter(x => agreed.includes(x));
+  return "<p><b>Together with your " + (later.length ? "answers" : "answer") + " above:</b> " + (both.length ? esc(both.join(", ")) + (both.length === 1 ? " does" : " do") + " everything you have said." : "no commit does everything you have said.") + "</p>";
+}
+
+/* what an outcome's steps add for someone, where the outcomes differ: "1 seat frees up: offered a table Cy" */
+function story_of(paths) {
+  const gained = (path, i) => Object.entries(path[i].state).flatMap(([k, now]) => {
+    const before = path[i - 1].state[k];
+    if (!Array.isArray(now) || !Array.isArray(before)) return [];
+    const fresh = now.filter(x => !before.includes(x));
+    return fresh.length ? [k + ": " + fresh.map(x => typeof x === "string" ? x : JSON.stringify(x)).join(", then ")] : [];
+  }).join("; ");
+  return paths.map(path => moves.map((move, n) => {
+    const all = paths.map(p => gained(p, n + 1));
+    return new Set(all).size > 1 ? "<li><b>" + esc(label(move)) + ":</b> " + esc(gained(path, n + 1) || "nobody new") + "</li>" : "";
+  }).join(""));
+}
+
 /* moves nobody prepared: every commit runs them, the visitor says which outcome is right, and that test runs on all */
 let evening = 0;  // only the newest evening's replies count
-async function ownEvening(pick) {
+async function ownEvening(pick, found) {
   const mine = ++evening, made = structuredClone(moves), box = $("own");
   if (!made.length || made.length > 10) return box.textContent = "Make between 1 and 10 moves first.";
-  if (pick === undefined) box.textContent = "Running your evening on all " + counted(c.history.length) + "…";
+  if (pick === undefined && !found) box.textContent = "Running your evening on all " + counted(c.history.length) + "…";
+  if (found !== undefined) box.dataset.found = found; else if (pick === undefined) delete box.dataset.found;
   let r;
   try { r = await api("/api/own", {case:c.id, q:qi, moves: made, pick}, () => {}); }
   catch (e) { if (mine === evening) box.textContent = "That did not work: " + e.message + "."; return; }
   if (mine !== evening || JSON.stringify(made) !== JSON.stringify(moves)) return;
-  const story = "<p><b>Your evening:</b> " + esc(made.map(label).join(" · ")) + "</p>";
+  const story = (box.dataset.found ? "<p>" + esc(box.dataset.found) + "</p>" : "") +
+    "<p><b>" + (box.dataset.found ? "The evening it found:" : "Your evening:") + "</b> " + esc(made.map(label).join(" · ")) + "</p>";
+  const steps = story_of(r.paths);
   if (r.outcomes.length === 1) return box.innerHTML = story + "<p>All " + counted(c.history.length) + " do the same thing with it. Try one where somebody does not fit: a large party first, then free one seat.</p>";
   const judgedBy = r.verdicts && c.history.filter((x, i) => r.verdicts[i] === "ok");
   box.innerHTML = story + "<p><b>The " + counted(c.history.length) + " do " + r.outcomes.length + " different things with it. Which one is right?</b></p><div class='worlds'>" +
-    r.outcomes.map((w, n) => "<article class='world' style='--c:var(--ink)'>" + Object.keys(w.state).map(k => zone(k, w.state[k], r.outcomes[n ? 0 : 1].state[k])).join("") +
+    r.outcomes.map((w, n) => "<article class='world' style='--c:var(--ink)'>" + (steps[n] ? "<ol style='margin:4px 0 8px;padding-left:18px;font-size:14px'>" + steps[n] + "</ol>" : "") + Object.keys(w.state).map(k => zone(k, w.state[k], r.outcomes[n ? 0 : 1].state[k])).join("") +
       "<p><button data-o='" + n + "' aria-pressed='" + (n === pick) + "'>This is right</button></p></article>").join("") + "</div>" +
     (r.verdicts ? "<div class='stamps'>" + c.history.map((x, i) => "<span class='stamp " + r.verdicts[i] + "'><b>" + MARK[r.verdicts[i]] + "</b><code>" + esc(key(x)) + "</code></span>").join("") + "</div>" +
       "<p class='verdict'><b>" + judgedBy.length + " of " + counted(c.history.length) + (judgedBy.length === 1 ? " does" : " do") + " what you called right: " + esc(judgedBy.map(key).join(", ") || "none") +
-      ".</b> " + (JSON.stringify(made) === JSON.stringify(q.sequence) ? "These are the moves from above; change them to make your own evening." : "Nobody prepared this evening; your test ran on all of them just now.") + "</p><details><summary>Read the test</summary><pre>" + esc(r.test) + "</pre></details>" : "");
+      ".</b> " + (JSON.stringify(made) === JSON.stringify(q.sequence) ? "These are the moves from above; change them to make your own evening." : box.dataset.found ? "Your test ran on all of them just now." : "Nobody prepared this evening; your test ran on all of them just now.") + "</p>" + together(judgedBy.map(key))  + "<details><summary>Read the test</summary><pre>" + esc(r.test) + "</pre></details>" : "");
   box.querySelectorAll("[data-o]").forEach(b => b.onclick = () => ownEvening(+b.dataset.o));
 }
 
@@ -477,7 +529,7 @@ async function choose(choice) {
   $("follow").hidden = true;
   $("stamps").classList.remove("busy");
   if (choice === "neither" && !c.meta.settles) {
-    voted = {}; said = []; later = []; stamps(); press();
+    voted = {}; said = []; later = []; agreed = null; stamps(); press();
     return $("verdict").innerHTML = "<p>Left alone. Nothing is remembered and nothing changes.</p>";
   }
   const keeps = !!c.meta.live && owner();  // saved by the server, so always sent, and one at a time
@@ -515,6 +567,7 @@ async function choose(choice) {
   if (!judges()) d.later = [];
   d.moves = shown;
   voted[choice] = d;
+  agreed = d.later.length && !q.rule ? d.later.filter(x => x.verdict === "ok" || guessed(d, x)).map(key) : null;
   stamps(d, choice);
   if (!q.rule) {
     const state = Object.fromEntries(d.kept.filter(([k]) => k !== "the answer to the last move"));
@@ -563,6 +616,14 @@ async function finding() {
 }
 $("findit").onclick = finding;
 
+/* the cards above grow and shrink with the moves: keep the pressed button where it is, so the next press lands */
+function hold(button, change) {
+  const top = button.getBoundingClientRect().top, keep = () => scrollBy({top: button.getBoundingClientRect().top - top, behavior: "instant"});
+  const done = change();
+  keep();
+  done.then(keep).catch(oops);
+}
+
 function playground() {
   $("moves").innerHTML = Object.entries(c.actions).map(([a, params]) => '<span class="move row" data-a="' + esc(a) + '">' +
     Object.entries(params).map(([k, vs]) => "<label>" + esc(k) + ' <select data-p="' + esc(k) + '">' + vs.map((v, i) => "<option value=" + i + ">" + esc(v) + "</option>").join("") + "</select></label>").join("") +
@@ -571,13 +632,17 @@ function playground() {
   $("play").querySelector("summary").textContent = judging ? "Make up your own evening and judge all " + counted(c.history.length) + " on it" : "Try to break it: make your own moves in both worlds";
   if (judging) $("moves").insertAdjacentHTML("beforeend", '<button id="judge" class="big">Judge all ' + counted(c.history.length) + ' on these moves</button>');
   if ($("judge")) $("judge").onclick = () => ownEvening();
+  const splits = c.history.length >= 3;
+  if (splits) $("moves").insertAdjacentHTML("beforeend", '<button id="findsplit" class="big">Let it find where they disagree most</button>');
+  if ($("findsplit")) $("findsplit").onclick = () => widest();
+  $("splitline").hidden = !splits;
   $("moves").querySelectorAll("[data-a] button").forEach(b => b.onclick = () => {
     const box = b.parentElement, a = box.dataset.a;
     const params = Object.fromEntries([...box.querySelectorAll("select")].map(s => [s.dataset.p, c.actions[a][s.dataset.p][+s.value]]));
     if (moves.length >= 40) return say("idle", "That is enough moves. Start over.");
-    moves.push([a, params]); controls(); show(moves.length).then(() => $("worlds").scrollIntoView({block: "nearest", behavior: "smooth"})).catch(oops);
+    moves.push([a, params]); hold(b, () => { controls(); return show(moves.length); });
   });
-  $("reset").onclick = () => { moves = []; controls(); show(0).catch(oops); };
+  $("reset").onclick = () => hold($("reset"), () => { moves = []; controls(); return show(0); });
 }
 
 const headline = {asked: "Asked for a casting vote", rule: "Caught a broken rule", regression: "Flagged a regression", changed: "Worth a look", incomplete: "Could not finish checking", quiet: "Stayed quiet", vote: "Voted", followup: "Asked before calling it a regression", answered: "You answered: not a regression"};
@@ -637,7 +702,7 @@ function open(id) {
   $("next").hidden = !more.length;
   $("next").innerHTML = more.map(([x, text]) => '<button data-go="' + x + '">' + text + "</button>").join("");
   $("next").querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go));
-  $("box").hidden = $("follow").hidden = true;
+  $("box").hidden = $("follow").hidden = $("splitline").hidden = true;
   waiting(log);
   said = [];
   if (quiet) {

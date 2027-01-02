@@ -75,12 +75,16 @@ def op_ask(p):
     return {"answered": [shown(s) for s in p["asked"]], "next": shown(sequence) if sequence else None, "tried": tried}
 
 
+def op_split(p):
+    return engine.widest_split([engine.load(src) for src in p["sources"]])
+
+
 def op_batch(p):
     return [OPS[op](payload) for op, payload in p["jobs"] if op != "batch"]
 
 
 OPS = {"actions": op_actions, "world": op_world, "tests": op_tests, "prove": op_prove, "elsewhere": op_elsewhere,
-       "ask": op_ask, "batch": op_batch}
+       "ask": op_ask, "split": op_split, "batch": op_batch}
 
 
 def seal():

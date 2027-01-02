@@ -130,6 +130,47 @@ class Page(unittest.TestCase):
         page.click("#reset")
         page.wait_for_selector("text=A fresh start. Add arrivals", timeout=60000)
 
+    def test_it_finds_the_evening_that_splits_the_commits_three_ways(self):
+        web.SPLITS.clear()
+        page = self.open()
+        page.click("#splitme")
+        page.wait_for_selector("#own [data-o]", timeout=90000)
+        self.assertEqual(page.locator("#own [data-o]").count(), 3)
+        shown = page.inner_text("#own")
+        self.assertIn("None that short splits them more than 3 ways", shown)
+        self.assertIn("2 seats free up: offered a table: Ana (party of 2), then Cy (party of 1)", shown)  # one of the three
+        self.assertIn("1 seat frees up: offered a table: Cy (party of 1)", shown)  # another
+        self.assertIn("1 seat frees up: nobody new", shown)
+        self.assertEqual(page.locator("#own .stamp").count(), 0)  # no commit is named before they choose
+        page.click("#own [data-o='0']")
+        page.wait_for_selector("#own .stamp", timeout=90000)
+        self.assertIn("The evening it found", page.inner_text("#own"))
+
+    def test_two_quick_moves_are_both_recorded(self):
+        page = self.open()
+        page.click("#play summary")
+        page.click("#reset")
+        page.wait_for_selector("text=A fresh start. Add arrivals", timeout=60000)
+        join = page.locator(".move[data-a=join] button")
+        join.scroll_into_view_if_needed()
+        box = join.bounding_box()
+        for _ in range(2):  # the same spot twice, as a person does without looking for the button again
+            page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            page.wait_for_timeout(1500)
+        self.assertEqual(page.inner_text("#sofar").count("joins"), 2)
+
+    def test_an_evening_is_set_beside_what_was_answered_before(self):
+        page = self.open()
+        page.click("[data-c=rival]")
+        page.wait_for_selector("#follow [data-pick]", timeout=90000)
+        page.click("#follow [data-pick] >> text=Give Ben")
+        page.wait_for_selector("#follow .verdict", timeout=90000)
+        page.click("#searchit")
+        page.wait_for_selector("#own [data-o]", timeout=90000)
+        page.click("#own [data-o='0']")  # the first outcome is the one the first build does
+        page.wait_for_selector("#own .stamp", timeout=90000)
+        self.assertIn("Together with your answers above: no commit does everything you have said.", page.inner_text("#own"))
+
     def test_the_vote_is_on_the_first_screen(self):
         for width, height in ((1366, 768), (390, 844)):
             page = self.browser.new_page(viewport={"width": width, "height": height})

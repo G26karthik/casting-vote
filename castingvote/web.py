@@ -409,6 +409,22 @@ def follow(body, owner):
             "ran": {"sprite": sandbox.sprite("a"), "ms": round((time.perf_counter() - started) * 1000)}}
 
 
+SPLITS = {}  # the search takes seconds and always ends the same way, so one run per set of commits
+
+
+def split(body, owner):
+    """Search for the short evening on which the listed commits do the most different things."""
+    sources = [src for _, src in history(load_cases(owner)[body["case"]])]
+    if len(sources) < 3:
+        raise ValueError("there are no commits here to tell apart")
+    key, fresh = tuple(sources), False
+    if key not in SPLITS:
+        started, fresh = time.perf_counter(), True
+        found = sandbox.call("split", {"sources": sources})
+        SPLITS[key] = dict(found, sprite=sandbox.sprite("a"), ms=round((time.perf_counter() - started) * 1000))
+    return dict(SPLITS[key], fresh=fresh)
+
+
 def own(body, owner):
     """The visitor's own moves: what each listed commit does with them and, once they say which is right, a test of
     that call run on every commit. Nothing is saved."""
@@ -416,12 +432,13 @@ def own(body, owner):
     sources = [src for _, src in history(c)]
     if not sources or not 0 < len(moves) <= 10:
         raise ValueError("make between 1 and 10 moves, on an example that has commits to judge")
-    outcomes, of = [], []
+    outcomes, of, paths = [], [], []
     for trace in sandbox.call_many([["world", {"src": src, "moves": moves}] for src in sources]):
         if trace[-1] not in outcomes:
             outcomes.append(trace[-1])
+            paths.append(trace)  # how the first commit that ends here got there
         of.append(outcomes.index(trace[-1]))
-    result, pick = {"outcomes": outcomes, "of": of}, body.get("pick")
+    result, pick = {"outcomes": outcomes, "of": of, "paths": paths}, body.get("pick")
     if pick is not None:
         if type(pick) is not int or not 0 <= pick < len(outcomes) or len(outcomes) < 2:
             raise ValueError("not one of the outcomes")
@@ -518,7 +535,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(413, {"error": "request too large"})
             body = json.loads(self.rfile.read(length))
             handler = {"/api/run": run, "/api/decide": decide, "/api/find": find,
-                       "/api/ask": follow, "/api/own": own}.get(self.path)
+                       "/api/ask": follow, "/api/own": own, "/api/split": split}.get(self.path)
             if not handler:
                 return self.send(404, {"error": "not found"})
             if not busy.acquire(timeout=15):
