@@ -2,7 +2,9 @@
 
 **My coding agent decided who gets the last seat. I never told it how.**
 
-**[Try it live](https://casting-vote-cap3d.sprites.app)** · [full video, 82 s](https://github.com/G26karthik/casting-vote/raw/main/docs/demo.mp4) (5 MB download)
+**[Try it live](https://casting-vote-cap3d.sprites.app)** ·
+**[The question it asked on its own](https://github.com/G26karthik/casting-vote-demo/commit/a86039693ef08f96083798376c37aa2295eb54e6#commitcomment-218260098)** ·
+[30-second video](https://github.com/G26karthik/casting-vote/raw/main/docs/demo.mp4) (1 MB download)
 
 ![Two answers judge seven commits.](docs/vote.gif)
 
@@ -26,7 +28,9 @@ It runs after a push. It warns; it does not block a merge.
    Your two answers become a test of those two cases and nothing else, and it runs on all seven.
 4. **The four endings.** Hold both times: three commits keep it. Give Ben the seat both times: three others. Hold,
    then give: only `2f005ae` does both. Give, then hold: none of the seven does.
-5. **Watch it find the difference.** Claude's other version is recorded; the search that proves the two versions differ
+5. **Think it was set up? Make up your own evening.** Add your own arrivals and freed seats; all seven commits run
+   them on a Sprite. You say which outcome is right before any commit is named, and your test judges all seven.
+6. **Watch it find the difference.** Claude's other version is recorded; the search that proves the two versions differ
    runs again in front of you on a sealed Sprite.
 
 **Why the second question exists.** My one vote was "hold". The agent wrote it down as a general rule, and later

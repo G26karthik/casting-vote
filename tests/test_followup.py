@@ -59,6 +59,40 @@ class FollowUp(unittest.TestCase):
             ask(HOLD, {"moves": moves + [["cancel", {"seats": 1}]] * 30, "pick": 0})
 
 
+def own(moves, pick=None, case="dinner"):
+    body = {"case": case, "q": 0, "moves": moves}
+    return web.own(body if pick is None else dict(body, pick=pick), False)
+
+
+class OwnEvening(unittest.TestCase):
+    """Moves nobody prepared: what the seven commits do with them, then the visitor's own call, run on all seven."""
+    def test_it_shows_each_distinct_outcome_and_who_does_it(self):
+        seen = own(A)
+        self.assertEqual(len(seen["outcomes"]), 2)
+        self.assertEqual(len(seen["of"]), 7)
+        self.assertNotIn("test", seen, "nothing is judged until they say which is right")
+
+    def test_the_call_becomes_a_test_that_keeps_exactly_the_commits_doing_it(self):
+        seen = own(A)
+        for pick in (0, 1):
+            judged = own(A, pick)
+            self.assertEqual([v == "ok" for v in judged["verdicts"]], [o == pick for o in seen["of"]])
+            self.assertIn("def test_kept_you_said_1", judged["test"])
+
+    def test_when_every_commit_agrees_there_is_nothing_to_decide(self):
+        self.assertEqual(len(own([["join", {"name": "Ana", "size": 1}]])["outcomes"]), 1)
+        with self.assertRaises(ValueError):
+            own([["join", {"name": "Ana", "size": 1}]], 0)
+
+    def test_only_listed_moves_a_few_of_them_and_a_listed_outcome(self):
+        for moves, pick in (([], None), (A * 4, None), ([["join", {"name": "Zed", "size": 1}]], None),
+                            (A, 2), (A, -1), (A, True)):
+            with self.assertRaises(ValueError, msg=(len(moves), pick)):
+                own(moves, pick)
+        with self.assertRaises((ValueError, KeyError)):
+            own(A, case="replay")  # another example's actions, and no commits to judge
+
+
 class NextQuestion(unittest.TestCase):
     def test_versions_that_never_part_leave_nothing_to_ask(self):
         src = web.driven(DINNER)

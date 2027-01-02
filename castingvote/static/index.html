@@ -71,27 +71,33 @@ footer{font-size:13px;color:var(--soft);margin-top:30px}
 .result .inside{background:var(--paper);color:var(--ink);border-radius:10px;padding:10px 12px;margin-top:8px}.result .inside .worlds{margin:8px 0}.result .inside a{color:inherit}
 .fix{border-left:3px solid var(--hot);padding-left:8px;margin:5px 0;font-size:14px}
 @media(max-width:700px){#histline{font-size:15px}#follow{padding:10px}#follow h3,#follow p.verdict{font-size:16px}#follow p{font-size:14px}.stamps{gap:4px}.stamp b{font-size:17px}.stamp code{font-size:9px}.stamp small{font-size:9px}#pulse{min-height:3em}h1{font-size:26px;margin-top:10px}p.sub{font-size:15px;margin-bottom:8px}h2{font-size:19px}button.big{font-size:17px;padding:11px 18px}.banner{font-size:17px;padding:10px 12px;min-height:0}.story{font-size:14px;margin-bottom:8px}#box{gap:6px}#box .story{width:100%;font-size:13px}#box button{font-size:13px;padding:3px 11px}.worlds{gap:9px}.world{padding:10px 8px 12px}.world h3{font-size:15px}.world .does{font-size:12px;min-height:5.4em}.tag{padding:4px 7px;gap:5px}.tag svg{width:12px;height:16px}.chair{width:22px;height:28px}.zone>span{letter-spacing:.08em}}
+#worlds{margin:10px 0}#worlds .world{padding:9px 14px 8px}#worlds .world h3{font-size:17px}#worlds .does{min-height:0;margin-bottom:2px}#worlds .zone{padding:4px 0 0}#worlds .zone>span{margin-bottom:2px}#worlds .items{min-height:34px}#worlds .chair{width:24px;height:30px}#worlds .tag{padding:3px 9px}#worlds .tag svg{width:13px;height:17px}#worlds .ran{margin-top:4px}
+h1{max-width:none;font-size:clamp(28px,3.8vw,40px);margin:14px 0 4px}p.sub{margin-bottom:10px}.banner{min-height:0;padding:9px 16px;font-size:18px;margin:8px 0}
+#waiting{display:block;margin:10px 0 0;border:2px solid var(--ink);border-left:10px solid var(--hot);border-radius:12px;padding:8px 14px;background:var(--card);color:var(--ink);text-decoration:none;box-shadow:3px 3px 0 var(--ink)}#waiting b{font:700 16px var(--serif)}#waiting u{font-weight:700;white-space:nowrap}
+.staged{font:700 11px var(--sans);text-transform:uppercase;letter-spacing:.08em;border:1px solid var(--soft);border-radius:6px;padding:0 5px;color:var(--soft)}
+@media(max-width:700px){#waiting .long{display:none}h1{font-size:23px;margin-top:8px}p.sub{font-size:14px;margin-bottom:6px}h2{font-size:17px}.banner{font-size:15px;padding:7px 10px}#waiting{font-size:13px;padding:6px 10px}#waiting b{font-size:14px}#worlds .world{padding:7px 8px 6px}#worlds .does{font-size:11.5px;line-height:1.35}.ask{font-size:14px}}
 @media(prefers-reduced-motion:reduce){button:hover,button:active{transform:none}}
 </style>
 </head>
 <body>
 <main>
-  <header><b>CASTING VOTE · checks code written by AI agents</b><span id="mode">The two versions were found earlier by the agent. Every move you make runs both, live.</span></header>
+  <header><b>CASTING VOTE · checks what my coding agent pushes</b><span id="mode">Claude proposes another reading. Plain code must prove it differs. Both run live.</span></header>
+  <a id="waiting" hidden></a>
   <p id="pulse" class="story" style="margin:10px 0 0"></p>
   <h1 id="hook">Waking up…</h1>
   <p class="sub" id="sub"></p>
   <h2 id="question" style="margin-top:8px"></h2>
   <div class="banner idle" id="banner" role="status" aria-live="polite">Both versions passed the same tests.</div>
+  <div class="worlds" id="worlds"></div>
   <div id="call" hidden>
     <p class="ask"><b>Your casting vote.</b> <span>Which did you mean? Your answer becomes a test.</span></p>
     <div class="row chips" id="choices"></div>
   </div>
   <div id="history" hidden><div id="histline" aria-live="polite"></div><div class="stamps" id="stamps"></div></div>
   <div id="follow" aria-live="polite" hidden></div>
-  <div class="row chips" id="box" hidden></div>
-  <div class="worlds" id="worlds"></div>
   <p class="story" id="story"></p>
   <div class="row" id="controls"></div>
+  <div class="row chips" id="box" hidden></div>
   <div id="finding" style="margin-top:14px"><button id="findit">Watch it find this difference ▸</button><div id="found" aria-live="polite"></div></div>
   <div id="verdict" aria-live="polite"></div>
   <nav class="row chips" id="calls" aria-label="Other decisions in this change"></nav>
@@ -99,7 +105,7 @@ footer{font-size:13px;color:var(--soft);margin-top:30px}
 
   <section class="panel">
     <details id="play"><summary>Try to break it: make your own moves in both worlds</summary>
-      <div class="row" id="moves" style="margin-top:10px"></div></details>
+      <div class="row" id="moves" style="margin-top:10px"></div><div id="own" aria-live="polite"></div></details>
     <details><summary>How do I know this is real?</summary><div id="proof"></div></details>
   </section>
   <section class="panel" id="timeline" hidden><h2>What it did on its own</h2><p class="story" id="watching"></p><div id="entries"></div></section>
@@ -203,13 +209,14 @@ async function show(show) {
   }
   const {trace, ran} = reply;
   if (ticket !== seen) return;
-  if (ran[0].sprite) $("mode").textContent = "The two versions were found earlier. Every move runs both, live, each on its own sealed Fly Sprite.";
+  if (ran[0].sprite) $("mode").textContent = "Claude proposes another reading. Plain code must prove it differs. Both run live, each on its own sealed Fly Sprite.";
   if (!standing) $("verdict").innerHTML = "";
   const last = trace[trace.length - 1].worlds;
   draw(last, ran);
   const split = JSON.stringify(last[0]) !== JSON.stringify(last[1]);
   const fired = show === moves.length;
   if (!fired) say("idle", "Both versions passed the same tests. So far they look identical.");
+  else if (!moves.length) say("idle", "A fresh start. Add arrivals and freed seats to make your own evening.");
   else if (split) say("split", sameMoves() ? headlineOf() : "Here the two versions part ways. The differences are outlined.");
   else say("same", "Here they agree. Both versions do exactly the same thing with these moves.");
   $("call").hidden = !!c.meta.caught || (fired && !split);  // offered at once; withdrawn only if these moves agree
@@ -219,6 +226,7 @@ const headlineOf = () => asked().headline || q.headline;
 const sameMoves = () => JSON.stringify(moves) === JSON.stringify(q.sequence);
 
 function controls() {
+  evening++; $("own").innerHTML = "";  // a result is about the moves it was asked with
   const trigger = moves[moves.length - 1];
   if (!trigger) return $("controls").innerHTML = "";
   const [action, params] = trigger;
@@ -356,9 +364,14 @@ async function followUp(d, choice, more) {
   if (more.length) {
     const keeps = c.history.filter((x, i) => f.verdicts[i] === "ok"), guess = c.history.filter(x => guessed(d, d.later.find(y => y.file === x.file)));
     const times = more.length === 1 ? "both" : "all " + (more.length + 1);
-    result = "<p class='verdict'>" + (!keeps.length ? "None of these " + counted(c.history.length) + " does " + times + "." + (d.later.every(x => x.passed) ? " All of them pass the tests." : "")
-        : keeps.length === 1 && guess.includes(keeps[0]) ? "Only " + esc(key(keeps[0])) + " does " + times + ". It is the commit I had doubted on something you never said."
-        : keeps.length + " of " + c.history.length + " do " + times + ": " + esc(keeps.map(key).join(", ")) + ".") + "</p>" +
+    const open = asking();
+    result = "<p class='verdict'>" + (d.later.every(x => x.passed) ? "All " + c.history.length + " pass the tests. " : "") +
+        (!keeps.length ? "None of these " + counted(c.history.length) + " does what you just said."
+        : keeps.length === 1 ? "Only " + esc(key(keeps[0])) + " does what you just said."
+        : keeps.length + " of " + c.history.length + " do what you just said: " + esc(keeps.map(key).join(", ")) + ".") + "</p>" +
+      (keeps.length === 1 && guess.includes(keeps[0]) ? "<p>That is the one I had flagged after your first answer alone, guessing about something you never said.</p>" : "") +
+      (open ? "<p>On my repository the agent asks this kind of question on its own. <a href='?case=" + esc(open.id) + "'>See the one it asked →</a></p>" : "") +
+      "<p>Think this was set up? <button id='inventit'>Make up your own evening</button></p>" +
       "<p>Your test now holds your " + (more.length + 1) + " answers and nothing I assumed. It just ran on every commit" + (f.ran.sprite ? " on Sprite " + esc(f.ran.sprite) : "") + " (" + (f.ran.ms / 1000).toFixed(1) + " s).</p>" +
       "<details><summary>Read the test</summary><pre>" + esc(f.test) + "</pre></details>" +
       (f.next ? "" : "<p class='small'>Plain code tried " + f.tried + " more evenings and found none that splits these further.</p>");
@@ -382,9 +395,13 @@ async function followUp(d, choice, more) {
   }
   box.hidden = false;
   if (!more.length) requestAnimationFrame(() => box.scrollIntoView({block: "nearest", behavior: "smooth"}));
-  box.innerHTML = (more.length ? "" : "<h3>That was one evening. What about this one?</h3>") +
+  box.innerHTML = (more.length ? "" : "<h3>One answer is not a rule. What about this evening?</h3>") +
     situations.map(question).join("") + result +
     (more.length ? "" : "<p class='small'>Plain code just found this by trying " + f.tried + " evenings" + (f.ran.sprite ? " on sealed Sprite " + esc(f.ran.sprite) : "") + ": the closest one to yours where commits that behaved alike until now part ways.</p>");
+  if ($("inventit")) $("inventit").onclick = () => {
+    $("play").open = true; moves = []; controls();
+    show(0).then(() => $("play").scrollIntoView({block: "start", behavior: "smooth"})).catch(oops);
+  };
   box.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => {
     const n = +b.dataset.n;
     ballot++;  // a newer answer: anything still on its way is about the older one
@@ -394,6 +411,28 @@ async function followUp(d, choice, more) {
     $("histline").querySelector("span").textContent = "Writing a test of your answers and running it on " + counted(c.history.length) + "…";
     followUp(d, choice, later);
   });
+}
+
+/* moves nobody prepared: every commit runs them, the visitor says which outcome is right, and that test runs on all */
+let evening = 0;  // only the newest evening's replies count
+async function ownEvening(pick) {
+  const mine = ++evening, made = structuredClone(moves), box = $("own");
+  if (!made.length || made.length > 10) return box.textContent = "Make between 1 and 10 moves first.";
+  if (pick === undefined) box.textContent = "Running your evening on all " + counted(c.history.length) + "…";
+  let r;
+  try { r = await api("/api/own", {case:c.id, q:qi, moves: made, pick}, () => {}); }
+  catch (e) { if (mine === evening) box.textContent = "That did not work: " + e.message + "."; return; }
+  if (mine !== evening || JSON.stringify(made) !== JSON.stringify(moves)) return;
+  const story = "<p><b>Your evening:</b> " + esc(made.map(label).join(" · ")) + "</p>";
+  if (r.outcomes.length === 1) return box.innerHTML = story + "<p>All " + counted(c.history.length) + " do the same thing with it. Try one where somebody does not fit: a large party first, then free one seat.</p>";
+  const judgedBy = r.verdicts && c.history.filter((x, i) => r.verdicts[i] === "ok");
+  box.innerHTML = story + "<p><b>The " + counted(c.history.length) + " do " + r.outcomes.length + " different things with it. Which one is right?</b></p><div class='worlds'>" +
+    r.outcomes.map((w, n) => "<article class='world' style='--c:var(--ink)'>" + Object.keys(w.state).map(k => zone(k, w.state[k], r.outcomes[n ? 0 : 1].state[k])).join("") +
+      "<p><button data-o='" + n + "' aria-pressed='" + (n === pick) + "'>This is right</button></p></article>").join("") + "</div>" +
+    (r.verdicts ? "<div class='stamps'>" + c.history.map((x, i) => "<span class='stamp " + r.verdicts[i] + "'><b>" + MARK[r.verdicts[i]] + "</b><code>" + esc(key(x)) + "</code></span>").join("") + "</div>" +
+      "<p class='verdict'><b>" + judgedBy.length + " of " + counted(c.history.length) + (judgedBy.length === 1 ? " does" : " do") + " what you called right: " + esc(judgedBy.map(key).join(", ") || "none") +
+      ".</b> " + (JSON.stringify(made) === JSON.stringify(q.sequence) ? "These are the moves from above; change them to make your own evening." : "Nobody prepared this evening; your test ran on all of them just now.") + "</p><details><summary>Read the test</summary><pre>" + esc(r.test) + "</pre></details>" : "");
+  box.querySelectorAll("[data-o]").forEach(b => b.onclick = () => ownEvening(+b.dataset.o));
 }
 
 /* a written rule and an earlier answer can both be the owner's, and disagree */
@@ -528,6 +567,10 @@ function playground() {
   $("moves").innerHTML = Object.entries(c.actions).map(([a, params]) => '<span class="move row" data-a="' + esc(a) + '">' +
     Object.entries(params).map(([k, vs]) => "<label>" + esc(k) + ' <select data-p="' + esc(k) + '">' + vs.map((v, i) => "<option value=" + i + ">" + esc(v) + "</option>").join("") + "</select></label>").join("") +
     "<button>" + esc(a.replace(/^act_/, "").replace(/_/g, " ")) + "</button></span>").join("") + '<button id="reset">Start over</button>';
+  const judging = c.history.length > 0;
+  $("play").querySelector("summary").textContent = judging ? "Make up your own evening and judge all " + counted(c.history.length) + " on it" : "Try to break it: make your own moves in both worlds";
+  if (judging) $("moves").insertAdjacentHTML("beforeend", '<button id="judge" class="big">Judge all ' + counted(c.history.length) + ' on these moves</button>');
+  if ($("judge")) $("judge").onclick = () => ownEvening();
   $("moves").querySelectorAll("[data-a] button").forEach(b => b.onclick = () => {
     const box = b.parentElement, a = box.dataset.a;
     const params = Object.fromEntries([...box.querySelectorAll("select")].map(s => [s.dataset.p, c.actions[a][s.dataset.p][+s.value]]));
@@ -539,22 +582,39 @@ function playground() {
 
 const headline = {asked: "Asked for a casting vote", rule: "Caught a broken rule", regression: "Flagged a regression", changed: "Worth a look", incomplete: "Could not finish checking", quiet: "Stayed quiet", vote: "Voted", followup: "Asked before calling it a regression", answered: "You answered: not a regression"};
 
+/* the question the agent asked by itself and nobody has answered yet */
+const asking = () => cases.find(x => x.meta.settles && !x.meta.answered);
+function waiting(entries) {
+  const open = asking(), asked = open && entries.filter(e => e.kind === "followup" && e.sha === open.meta.sha).pop();
+  $("waiting").hidden = !asked || open.id === c.id;
+  $("pulse").hidden = !$("waiting").hidden;
+  if (!asked) return;
+  $("waiting").href = "?case=" + open.id;
+  $("waiting").innerHTML = "<b>● " + (owner() ? "Your agent asked you a question on its own." : "My agent asked me a question on its own.") + "</b><span class='long'> On " +
+    new Date(asked.at * 1000).toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}) +
+    " a schedule woke it, and before calling commit " + esc(open.meta.sha) + (/^staged/i.test(asked.title) ? " (one I staged)" : "") + " a regression, it asked.</span> <u>See the question →</u>";
+}
+
+let log = [];
 async function timeline() {
   const {repo, entries} = await api("/api/log", null, () => {});
   $("timeline").hidden = !entries.length;
+  log = entries;
+  waiting(entries);
   if (!entries.length) return;
   const commits = entries.filter(e => e.kind !== "vote"), flagged = commits.filter(e => e.kind === "regression").length;
   $("pulse").innerHTML = '<a href="#timeline">● Watching a repository on its own: ' + commits.length + (commits.length === 1 ? " commit checked against " : " commits checked against ") + (owner() ? "your" : "my") + " own vote, " + flagged + " flagged ↓</a>";
-  $("watching").innerHTML = "A schedule wakes it, it reads new commits in " + (repo ? '<a href="https://github.com/' + esc(repo) + '">' + esc(repo) + "</a>" : "the repository") + ", and comments on the commit. " + (owner() ? "Your" : "My") + " saved calls run as tests, then Claude takes a second look; an alarm it cannot show with moves on a sealed Sprite is marked suspected. It runs after a push: it warns, it does not block a merge. The entries of 30 December I started by hand." + (owner() ? "" : " What it wrote under each commit, it wrote to me.");
-  $("entries").innerHTML = entries.map(e => {
+  $("watching").innerHTML = "A schedule wakes it, it reads new commits in " + (repo ? '<a href="https://github.com/' + esc(repo) + '">' + esc(repo) + "</a>" : "the repository") + ", and comments on the commit. " + (owner() ? "Your" : "My") + " saved calls run as tests, then Claude takes a second look; a break of something I answered is flagged, and anything it only infers it asks about first. It runs after a push: it warns, it does not block a merge. The entries of 30 December I started by hand." + (owner() ? "" : " What it wrote under each commit, it wrote to me.");
+  const rows = [...entries].reverse().map(e => {
     const live = e.kind !== "vote" && cases.find(x => x.id === e.sha && x.questions.length);
     const said = e.said.map(t => "<div>" + esc(t.replace(/\*\*/g, "").replace(/\n+https?:\S+$/, "")).replace(/\n+/g, "<br>") + "</div>").join("")
       .replace("This breaks a written rule:", m => e.correction ? "<s>" + m + "</s>" : m) + (e.correction ? '<div class="fix">' + esc(e.correction) + "</div>" : "");
-    return '<div class="commit"><div><code>' + (e.kind === "vote" ? (owner() ? "your vote" : "my vote") : esc(e.sha)) + "</code> " + esc(e.title) + '<br><span class="' + (e.kind === "regression" ? "fail" : "story") + '">' + headline[e.kind] + "</span>" +
-      '</div><span class="story">' + new Date(e.at * 1000).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) + '</span>' + (e.said.length || (e.used || []).length ? "<details" + (e.correction ? " open" : "") + "><summary>What it did and said</summary>" + (said || "Nothing to ask.") + '<div class="used">' + (e.used || []).map(esc).join(" → ") + "</div></details>" : "") + '<div style="grid-column:1/-1">' +
+    return '<div class="commit"><div><code>' + (e.kind === "vote" ? (owner() ? "your vote" : "my vote") : esc(e.sha)) + "</code> " + esc(e.title).replace(/^Staged demo \d of \d[^:]*: /, '<span class="staged">staged</span> ') + '<br><span class="' + (e.kind === "regression" ? "fail" : "story") + '">' + headline[e.kind] + "</span>" +
+      '</div><span class="story">' + new Date(e.at * 1000).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) + '</span>' + (e.said.length || (e.used || []).length ? "<details><summary>What it did and said</summary>" + (said || "Nothing to ask.") + '<div class="used">' + (e.used || []).map(esc).join(" → ") + "</div></details>" : "") + '<div style="grid-column:1/-1">' +
       (/^https:\/\/github\.com\//.test(e.url || "") ? '<a href="' + esc(e.url) + '">The comment on GitHub</a> ' : "") + (live ? '<a href="?case=' + esc(e.sha) + '">Run this decision yourself</a> ' : "") +
       cases.filter(x => x.meta.sha === e.sha && e.kind !== "vote").map(x => '<a href="?case=' + esc(x.id) + '"><b>' + (x.meta.settles ? (x.meta.answered ? "See the question" : "Answer the question") : "Watch what changed, side by side") + '</b></a>').join("") + "</div></div>";
-  }).join("");
+  });
+  $("entries").innerHTML = rows.slice(0, 3).join("") + (rows.length > 3 ? "<details class='earlier'><summary>Earlier: " + (rows.length - 3) + " more</summary>" + rows.slice(3).join("") + "</details>" : "");
 }
 
 const go = id => { history.replaceState(null, "", "?case=" + id); open(id); };
@@ -578,6 +638,7 @@ function open(id) {
   $("next").innerHTML = more.map(([x, text]) => '<button data-go="' + x + '">' + text + "</button>").join("");
   $("next").querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go));
   $("box").hidden = $("follow").hidden = true;
+  waiting(log);
   said = [];
   if (quiet) {
     clearTimeout(pick.timer);

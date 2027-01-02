@@ -409,6 +409,29 @@ def follow(body, owner):
             "ran": {"sprite": sandbox.sprite("a"), "ms": round((time.perf_counter() - started) * 1000)}}
 
 
+def own(body, owner):
+    """The visitor's own moves: what each listed commit does with them and, once they say which is right, a test of
+    that call run on every commit. Nothing is saved."""
+    c, _, _, moves = lookup(body, owner)
+    sources = [src for _, src in history(c)]
+    if not sources or not 0 < len(moves) <= 10:
+        raise ValueError("make between 1 and 10 moves, on an example that has commits to judge")
+    outcomes, of = [], []
+    for trace in sandbox.call_many([["world", {"src": src, "moves": moves}] for src in sources]):
+        if trace[-1] not in outcomes:
+            outcomes.append(trace[-1])
+        of.append(outcomes.index(trace[-1]))
+    result, pick = {"outcomes": outcomes, "of": of}, body.get("pick")
+    if pick is not None:
+        if type(pick) is not int or not 0 <= pick < len(outcomes) or len(outcomes) < 2:
+            raise ValueError("not one of the outcomes")
+        keys = sorted({k for a in outcomes for b in outcomes for k in engine.scope([{"worlds": [a, b]}])})
+        code = engine.said_test([(moves, keys, engine.values(outcomes[pick], keys))], c["recorded"].get("harness", ""))
+        failed = sandbox.call_many([["tests", {"src": src, "test": code}] for src in sources])
+        result.update(test=code, verdicts=[engine.verdict(f) for f in failed])
+    return result
+
+
 def judged(jobs, sources, code, moves):
     """Run the jobs, then the new test and the example moves on each later version, in one trip. A version that will
     not even load must not take the vote down with it: then each is asked for alone."""
@@ -495,7 +518,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(413, {"error": "request too large"})
             body = json.loads(self.rfile.read(length))
             handler = {"/api/run": run, "/api/decide": decide, "/api/find": find,
-                       "/api/ask": follow}.get(self.path)
+                       "/api/ask": follow, "/api/own": own}.get(self.path)
             if not handler:
                 return self.send(404, {"error": "not found"})
             if not busy.acquire(timeout=15):

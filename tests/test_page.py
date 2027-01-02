@@ -107,13 +107,36 @@ class Page(unittest.TestCase):
         page.wait_for_selector("#verdict .pass", timeout=60000)
         self.assertNotIn("owner link", page.inner_text("#verdict"))
 
+    def test_an_evening_nobody_prepared_judges_the_commits(self):
+        page = self.open()
+        page.click("#play summary")
+        page.click("#reset")
+        box = lambda name: page.locator(".move[data-a=join] select[data-p=" + name + "]")
+        for name, size in ((0, 1), (1, 0), (2, 0)):  # by position: Ana with a party of two, then Ben and Cy alone
+            box("name").select_option(index=name)
+            box("size").select_option(index=size)
+            page.click(".move[data-a=join] button")
+        page.click(".move[data-a=cancel] button")
+        page.click("#judge")
+        page.wait_for_selector("#own [data-o]", timeout=90000)
+        self.assertIn("Which one is right?", page.inner_text("#own"))
+        self.assertEqual(page.locator("#own .stamp").count(), 0)  # no commit is named before they choose
+        page.click("#own [data-o='0']")
+        page.wait_for_selector("#own .stamp", timeout=90000)
+        self.assertEqual(page.locator("#own .stamp").count(), 7)
+        self.assertIn("Nobody prepared this evening", page.inner_text("#own"))
+        page.click("#controls [data-p=seats] >> nth=1")  # another seat count: the old result is gone
+        self.assertEqual(page.inner_text("#own").strip(), "")
+        page.click("#reset")
+        page.wait_for_selector("text=A fresh start. Add arrivals", timeout=60000)
+
     def test_the_vote_is_on_the_first_screen(self):
         for width, height in ((1366, 768), (390, 844)):
             page = self.browser.new_page(viewport={"width": width, "height": height})
             self.addCleanup(page.close)
             page.goto(self.url)
             page.wait_for_selector("#call:not([hidden])", timeout=60000)
-            box = page.locator("#choices button >> nth=0").bounding_box()
+            box = page.locator("#choices button >> nth=-1").bounding_box()  # every choice, not only the first
             self.assertLessEqual(box["y"] + box["height"], height, width)
 
     def test_one_vote_stamps_every_commit_and_says_which_one_it_had_to_guess_about(self):
@@ -148,10 +171,10 @@ class Page(unittest.TestCase):
 
     def test_two_answers_have_four_different_endings(self):
         for choice, ben, marks, words in (
-                ("rival", True, "✗✗✗✗✓✗✗", "Only 2f005ae does both"),
-                ("rival", False, "✗✓✗✓✗✓✗", "3 of 7 do both"),
-                ("built", True, "✓✗✓✗✗✗✓", "3 of 7 do both"),
-                ("built", False, "✗✗✗✗✗✗✗", "None of these 7 commits does both")):
+                ("rival", True, "✗✗✗✗✓✗✗", "Only 2f005ae does what you just said"),
+                ("rival", False, "✗✓✗✓✗✓✗", "3 of 7 do what you just said"),
+                ("built", True, "✓✗✓✗✗✗✓", "3 of 7 do what you just said"),
+                ("built", False, "✗✗✗✗✗✗✗", "None of these 7 commits does what you just said")):
             page = self.follow_up(choice, ben)
             self.assertEqual(self.marks(page), marks, (choice, ben))
             self.assertIn(words, page.inner_text("#follow"), (choice, ben))
@@ -253,7 +276,8 @@ class Page(unittest.TestCase):
 
     def release(self, page, held):
         for r in held:
-            r.continue_()
+            with page.expect_response("**/api/decide", timeout=90000):
+                r.continue_()
         page.wait_for_timeout(4000)  # the reply, and every stamp's staggered paint
 
     def marks(self, page):
@@ -303,6 +327,7 @@ class Page(unittest.TestCase):
         page.click("[data-c=neither]")
         page.click("[data-c=rival]")
         self.release(page, held)
+        page.wait_for_selector(".stamp[data-i='6'].reversed", timeout=60000)  # the last one to be painted
         self.assertEqual(self.marks(page), "✗✓✗✓?✓✗")
         self.assertEqual(page.get_attribute("[data-c=rival]", "aria-pressed"), "true")
 
